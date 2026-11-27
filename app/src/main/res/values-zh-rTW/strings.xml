@@ -1275,4 +1275,16 @@
     <string name="crown_config_segment_feedback">振動</string>
     <string name="toast_absolute_mouse_mode_enabled">絕對滑鼠模式已開啟</string>
     <string name="toast_relative_mouse_mode_enabled">相對滑鼠模式已開啟</string>
+    <string name="title_checkbox_apollo_use_virtual_display">預設使用 Apollo 虛擬顯示器</string>
+    <string name="summary_checkbox_apollo_use_virtual_display">連線至 Apollo 主機啟動應用時，預設自動建立符合本機解析度與更新率的虛擬顯示器，斷線後自動銷毀。</string>
+    <string name="title_seekbar_apollo_scale_factor">Apollo 虛擬顯示器縮放比例</string>
+    <string name="summary_seekbar_apollo_scale_factor" formatted="false">僅按比例縮放 Apollo 虛擬顯示器解析度，不改變串流編碼解析度（20%–200%，預設 100%）。</string>
+    <string name="title_checkbox_clipboard_hide_sensitive">將同步的剪貼簿標記為敏感內容</string>
+    <string name="summary_checkbox_clipboard_hide_sensitive">在 Android 13+ 系統浮窗中隱藏遠端同步過來的剪貼簿預覽。</string>
+    <string name="title_mtk_ultra_low_latency_mode">天璣超低延遲模式（Artemide 風格）</string>
+    <string name="summary_mtk_ultra_low_latency_mode">針對聯發科天璣解碼器啟用零預載、淺佇列、最高運行速率、啟動後低延遲激活與非同步 ADPF 調頻。推薦搭配「最低延遲」幀步調，若解碼器不相容會自動逐級回退。</string>
+    <string name="title_mtk_vendor_ull_flag">啟用 MTK 廠商超低延遲旗標（ULL）</string>
+    <string name="summary_mtk_vendor_ull_flag">向天璣解碼器下發 vendor.mtk.vdec.ultra-low-latency=1（杜比視界自動省略）。若個別系統出現花屏可單獨關閉，仍保留零預載與滿頻最佳化。</string>
+    <string name="title_mtk_async_pipeline_boost">非同步管線低延遲排程（ADPF + 無阻塞預取）</string>
+    <string name="summary_mtk_async_pipeline_boost">在 Android 11+ 非同步回呼執行緒啟用 ADPF 效能提示、最低延遲模式下提升回呼優先權並開啟無阻塞輸入緩衝預取。</string>
 </resources>

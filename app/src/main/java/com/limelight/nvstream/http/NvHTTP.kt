@@ -1638,7 +1638,14 @@ class NvHTTP(
                         }
                     }
                     XmlPullParser.TEXT -> {
-                        val app = appList.last()
+                        val app = appList.lastOrNull() ?: run {
+                            eventType = xpp.next()
+                            continue
+                        }
+                        if (currentTag.isEmpty()) {
+                            eventType = xpp.next()
+                            continue
+                        }
                         when (currentTag.peek()) {
                             "AppTitle" -> app.appName = xpp.text
                             "ID" -> app.setAppId(xpp.text)

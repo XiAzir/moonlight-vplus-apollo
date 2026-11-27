@@ -562,7 +562,7 @@
     <string name="title_checkbox_apollo_use_virtual_display">默认使用 Apollo 虚拟显示器</string>
     <string name="summary_checkbox_apollo_use_virtual_display">连接 Apollo 主机启动应用时，默认自动创建匹配本机分辨率与刷新率的虚拟显示器，断开后自动销毁。</string>
     <string name="title_seekbar_apollo_scale_factor">Apollo 虚拟显示器缩放比例</string>
-    <string name="summary_seekbar_apollo_scale_factor">仅按比例缩放 Apollo 虚拟显示器分辨率，不改变串流编码分辨率（20%–200%，默认 100%）。</string>
+    <string name="summary_seekbar_apollo_scale_factor" formatted="false">仅按比例缩放 Apollo 虚拟显示器分辨率，不改变串流编码分辨率（20%–200%，默认 100%）。</string>
     <string name="title_checkbox_clipboard_sync_text">同步剪贴板文本</string>
     <string name="summary_checkbox_clipboard_sync_text">本机复制的文本会同步到主机，反之亦然（同时兼容 Foundation Sunshine 与 Apollo）。注意：所有复制内容（包括密码、验证码）都会离开本设备。</string>
     <string name="title_checkbox_clipboard_hide_sensitive">将同步的剪贴板标记为敏感内容</string>

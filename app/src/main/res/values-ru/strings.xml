@@ -2276,4 +2276,16 @@
     <string name="crown_config_segment_feedback">Вибрация</string>
     <string name="toast_absolute_mouse_mode_enabled">Включен абсолютный режим мыши</string>
     <string name="toast_relative_mouse_mode_enabled">Включен относительный режим мыши</string>
+    <string name="title_checkbox_apollo_use_virtual_display">Использовать виртуальный дисплей Apollo по умолчанию</string>
+    <string name="summary_checkbox_apollo_use_virtual_display">Автоматически запрашивать виртуальный дисплей Apollo под разрешение устройства при запуске приложений на хосте Apollo.</string>
+    <string name="title_seekbar_apollo_scale_factor">Масштаб виртуального дисплея Apollo</string>
+    <string name="summary_seekbar_apollo_scale_factor" formatted="false">Умножает разрешение виртуального дисплея Apollo без изменения разрешения кодирования потока (от 20% до 200%, по умолчанию 100%).</string>
+    <string name="title_checkbox_clipboard_hide_sensitive">Помечать буфер обмена как конфиденциальный</string>
+    <string name="summary_checkbox_clipboard_hide_sensitive">Скрывать предпросмотр синхронизированного буфера обмена на Android 13+.</string>
+    <string name="title_mtk_ultra_low_latency_mode">Режим сверхнизкой задержки MediaTek Dimensity (Artemide)</string>
+    <string name="summary_mtk_ultra_low_latency_mode">Включает поэтапную настройку MediaTek в стиле Artemide (нулевая предзагрузка, короткая очередь, максимальная частота, post-start low-latency и async ADPF). Рекомендуется с режимом минимальной задержки.</string>
+    <string name="title_mtk_vendor_ull_flag">Флаг сверхнизкой задержки MTK (ULL)</string>
+    <string name="summary_mtk_vendor_ull_flag">Передаёт vendor.mtk.vdec.ultra-low-latency=1 для декодеров Dimensity (пропускается для Dolby Vision). Отключите при артефактах изображения.</string>
+    <string name="title_mtk_async_pipeline_boost">Ускорение асинхронного конвейера (ADPF и предвыборка)</string>
+    <string name="summary_mtk_async_pipeline_boost">Включает отчёты ADPF в асинхронном потоке Android 11+, повышенный приоритет при минимальной задержке и неблокирующую предвыборку входных буферов.</string>
 </resources>
