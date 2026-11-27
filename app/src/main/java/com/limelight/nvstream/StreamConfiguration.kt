@@ -54,6 +54,9 @@ class StreamConfiguration private constructor() {
     private var persistGamepadsAfterDisconnect: Boolean = false
     private var enableMic: Boolean = false
     private var useVdd: Boolean? = null
+    private var virtualDisplay: Boolean? = null
+    var apolloScaleFactor: Int = 100
+        private set
     private var controlOnly: Boolean = false
     /** Sunshine extension: ask the host to auto-invoke its touch keyboard. Default = undeclared (null). */
     private var touchKeyboard: Boolean? = null
@@ -84,6 +87,7 @@ class StreamConfiguration private constructor() {
     fun getPersistGamepadsAfterDisconnect(): Boolean = persistGamepadsAfterDisconnect
     fun getEnableMic(): Boolean = enableMic
     fun getUseVdd(): Boolean? = useVdd
+    fun getVirtualDisplay(): Boolean? = virtualDisplay
     fun getTouchKeyboard(): Boolean? = touchKeyboard
     fun getControlOnly(): Boolean = controlOnly
 
@@ -135,6 +139,8 @@ class StreamConfiguration private constructor() {
             config.hdrPeakBrightnessNits = peakBrightnessNits.coerceIn(300, 4000)
         }
         fun setUseVdd(value: Boolean?): Builder = apply { config.useVdd = value }
+        fun setVirtualDisplay(value: Boolean?): Builder = apply { config.virtualDisplay = value }
+        fun setApolloScaleFactor(scale: Int): Builder = apply { config.apolloScaleFactor = scale.coerceIn(20, 200) }
         fun setTouchKeyboard(value: Boolean?): Builder = apply { config.touchKeyboard = value }
         fun setEnableMic(enable: Boolean): Builder = apply { config.enableMic = enable }
         fun setControlOnly(controlOnly: Boolean): Builder = apply { config.controlOnly = controlOnly }

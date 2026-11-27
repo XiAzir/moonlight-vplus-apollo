@@ -733,6 +733,8 @@ public class MoonBridge {
 
     public static native void sendUtf8Text(String text);
 
+    public static native int sendExecServerCmd(int cmdId);
+
     /**
      * Native opaque clipboard transport. The argument is the already-encoded v1
      * wire frame; see {@link #sendClipboardData(byte, int, byte[])} for the

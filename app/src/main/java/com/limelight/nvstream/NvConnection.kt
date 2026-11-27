@@ -130,6 +130,17 @@ open class NvConnection(
     /** Host display device id selected when the stream was started, if any. */
     fun displayName(): String? = context.displayName
 
+    fun isApolloHost(): Boolean = context.isApolloHost
+
+    fun getApolloPermission(): Int = context.apolloPermission
+
+    fun getApolloServerCommands(): List<String> = context.apolloServerCommands
+
+    fun sendExecServerCmd(cmdId: Int): Int {
+        if (isMonkey) return 0
+        return MoonBridge.sendExecServerCmd(cmdId)
+    }
+
     /** Serialize against stop and never target the process-wide native connection after losing ownership. */
     @Synchronized
     fun requestResolutionChange(width: Int, height: Int): Boolean = synchronized(MoonBridge::class.java) {
@@ -317,6 +328,11 @@ open class NvConnection(
         serverVersion = details.sunshineVersion ?: context.serverAppVersion
         context.isNvidiaServerSoftware = details.nvidiaServer
         context.supportsDesktopSpecialApp = details.supportsDesktopSpecialApp
+        context.isApolloHost = details.isApolloHost
+        context.apolloPermission = details.permission
+        context.apolloVDisplaySupported = details.vDisplaySupported
+        context.apolloVDisplayDriverReady = details.vDisplayDriverReady
+        context.apolloServerCommands = details.serverCommands
 
         context.serverGfeVersion = h.getGfeVersion(serverInfo)
 
@@ -382,17 +398,23 @@ open class NvConnection(
         }
 
         val currentGameId = h.getCurrentGame(serverInfo)
+        val currentGameUuid = h.getCurrentGameUUID(serverInfo)
+        val hasRunningSession = currentGameId != 0 || !currentGameUuid.isNullOrEmpty()
 
         if (context.forceResumeCurrentSession) {
             val resumeAppId = if (currentGameId != 0) currentGameId else app.appId
             return timeConnectionStep("resume app") { resumeExistingSession(h, context, resumeAppId) }
         }
 
-        if (currentGameId != 0) {
-            return if (currentGameId == app.appId) {
-                timeConnectionStep("resume app") { resumeExistingSession(h, context, app.appId) }
-            } else {
-                timeConnectionStep("quit and launch app") { quitAndLaunch(h, context) }
+        if (hasRunningSession) {
+            val isSameApp = (currentGameId != 0 && currentGameId == app.appId) ||
+                (!currentGameUuid.isNullOrEmpty() && currentGameUuid == app.appUUID)
+            return when {
+                isSameApp -> timeConnectionStep("resume app") { resumeExistingSession(h, context, app.appId) }
+                app.appUUID == NvApp.REMOTE_INPUT_UUID -> timeConnectionStep("launch remote input") {
+                    launchNotRunningApp(h, context)
+                }
+                else -> timeConnectionStep("quit and launch app") { quitAndLaunch(h, context) }
             }
         }
 

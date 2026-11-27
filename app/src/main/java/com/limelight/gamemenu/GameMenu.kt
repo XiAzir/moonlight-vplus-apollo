@@ -2566,6 +2566,27 @@ class GameMenu(
             showChevron = true
         ))
 
+        if (conn.isApolloHost()) {
+            normalOptions.add(MenuOption(
+                label = getString(R.string.game_menu_apollo_server_cmds),
+                isWithGameFocus = false,
+                runnable = Runnable { showApolloServerCommandsMenu() },
+                iconKey = "game_menu_send_keys",
+                isShowIcon = true,
+                isKeepDialog = true,
+                showChevron = true
+            ))
+            normalOptions.add(MenuOption(
+                label = getString(R.string.game_menu_apollo_clipboard),
+                isWithGameFocus = false,
+                runnable = Runnable { showApolloClipboardMenu() },
+                iconKey = "game_menu_send_keys",
+                isShowIcon = true,
+                isKeepDialog = true,
+                showChevron = true
+            ))
+        }
+
         if (game.prefConfig.enableMic) {
             normalOptions.add(MenuOption(getString(R.string.mic_button), false,
                 { showMicrophoneMenu() }, "microphone_input", isShowIcon = true, isKeepDialog = true,
@@ -2767,6 +2788,37 @@ class GameMenu(
             }
     }
 
+    private fun showApolloServerCommandsMenu() {
+        val commands = game.getEffectiveApolloServerCommands()
+        if (commands.isEmpty()) {
+            Toast.makeText(game, game.getString(R.string.game_menu_apollo_server_cmds_empty), Toast.LENGTH_LONG).show()
+            return
+        }
+        val options = commands.mapIndexed { index, cmdName ->
+            MenuOption(cmdName, true, {
+                val rc = conn.sendExecServerCmd(index)
+                if (rc == 0) {
+                    Toast.makeText(game, game.getString(R.string.toast_apollo_server_cmd_sent, cmdName), Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(game, game.getString(R.string.toast_apollo_server_cmd_failed, rc), Toast.LENGTH_SHORT).show()
+                }
+            }, null, false)
+        }.toTypedArray()
+        showSubMenu(getString(R.string.game_menu_apollo_server_cmds), options)
+    }
+
+    private fun showApolloClipboardMenu() {
+        val options = arrayOf(
+            MenuOption(getString(R.string.game_menu_apollo_upload_clipboard), false, {
+                game.uploadApolloClipboardManually()
+            }, null, false),
+            MenuOption(getString(R.string.game_menu_apollo_fetch_clipboard), false, {
+                game.fetchApolloClipboardManually()
+            }, null, false),
+        )
+        showSubMenu(getString(R.string.game_menu_apollo_clipboard), options)
+    }
+
     /**
      * 构建超级菜单选项
      */
@@ -2780,6 +2832,17 @@ class GameMenu(
                         conn.sendSuperCmd(cmd["id"].asString)
                     } catch (e: Exception) {
                         Toast.makeText(game, game.getString(R.string.toast_super_command_error, e.message), Toast.LENGTH_SHORT).show()
+                    }
+                }, null, false))
+            }
+        }
+        if (conn.isApolloHost()) {
+            val apolloCommands = game.getEffectiveApolloServerCommands()
+            apolloCommands.forEachIndexed { index, cmdName ->
+                superOptions.add(MenuOption(cmdName, true, {
+                    val rc = conn.sendExecServerCmd(index)
+                    if (rc != 0) {
+                        Toast.makeText(game, game.getString(R.string.toast_apollo_server_cmd_failed, rc), Toast.LENGTH_SHORT).show()
                     }
                 }, null, false))
             }

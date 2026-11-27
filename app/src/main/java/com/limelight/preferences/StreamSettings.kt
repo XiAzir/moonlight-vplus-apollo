@@ -1748,6 +1748,9 @@ class StreamSettings : ThemedAppCompatActivity() {
             // 绑定视图生命周期,设置页视图销毁时协程自动取消。
             viewLifecycleOwner.lifecycleScope.launch {
                 val hasMtk = withContext(Dispatchers.IO) { MediaCodecHelper.hasMediaTekDecoder() }
+                updateRuntimeVisibility(findPreference("checkbox_mtk_ultra_low_latency_mode"), hasMtk)
+                updateRuntimeVisibility(findPreference("checkbox_mtk_vendor_ull_flag"), hasMtk)
+                updateRuntimeVisibility(findPreference("checkbox_mtk_async_pipeline_boost"), hasMtk)
                 updateRuntimeVisibility(findPreference("checkbox_force_mtk_max_operating_rate"), hasMtk)
             }
         }
@@ -3333,6 +3336,9 @@ class StreamSettings : ThemedAppCompatActivity() {
             // MediaCodecList 枚举走 mediaserver binder IPC,主线程等待可能触发 ANR
             // (Crashlytics 596baf51):先隐藏,探测放到 onViewCreated 里做,结果经
             // updateRuntimeVisibility 显示,避免与搜索过滤的可见性状态相互覆盖。
+            updateRuntimeVisibility(findPreference("checkbox_mtk_ultra_low_latency_mode"), false)
+            updateRuntimeVisibility(findPreference("checkbox_mtk_vendor_ull_flag"), false)
+            updateRuntimeVisibility(findPreference("checkbox_mtk_async_pipeline_boost"), false)
             updateRuntimeVisibility(findPreference("checkbox_force_mtk_max_operating_rate"), false)
 
             // hide on-screen controls category on non touch screen devices

@@ -39,4 +39,11 @@ class ConnectionContext {
     // 选择的显示器名称
     var displayName: String? = null
     var forceResumeCurrentSession: Boolean = false
+
+    // Apollo host capabilities populated from latest /serverinfo
+    var isApolloHost: Boolean = false
+    var apolloPermission: Int = -1
+    var apolloVDisplaySupported: Boolean = false
+    var apolloVDisplayDriverReady: Boolean = false
+    var apolloServerCommands: List<String> = emptyList()
 }

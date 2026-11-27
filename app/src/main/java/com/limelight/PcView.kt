@@ -528,8 +528,8 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
         analyticsManager = AnalyticsManager.getInstance(this)
         analyticsManager?.logAppLaunch()
-        // 延后 5 秒再做更新检查，避免一打开 PcView 就被对话框打断浏览
-        scheduleStartupUpdateCheck()
+        // 独立 Apollo 融合版禁用自动请求官方 V+ 更新弹窗，避免误诱导安装官方 com.limelight.qiin 包
+        // scheduleStartupUpdateCheck()
 
         bindService(Intent(this, ComputerManagerService::class.java), serviceConnection,
             BIND_AUTO_CREATE
@@ -604,7 +604,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
 
         clientName = Settings.Global.getString(contentResolver, "device_name")
             ?: Build.MODEL
-            ?: "Moonlight V+ Client"
+            ?: "Moonlight V+ Apollo"
         backgroundImageView = findViewById(R.id.pcBackgroundImage)
 
         loadBackgroundImage(loadGeneration)
@@ -2802,11 +2802,11 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
         } else if (!paired) {
             add(PAIR_ID, R.string.pcview_menu_pair_pc)
         } else {
-            if (details.runningGameId != 0) {
+            if (details.hasRunningApp()) {
                 add(RESUME_ID, R.string.applist_menu_resume)
             }
             add(FULL_APP_LIST_ID, R.string.pcview_menu_app_list)
-            if (details.vddCapabilityVersion != 0) {
+            if (details.vddCapabilityVersion != null && details.vddCapabilityVersion != 0) {
                 add(SECONDARY_SCREEN_ID, R.string.pcview_menu_secondary_screen)
             }
             if (!details.nvidiaServer &&
@@ -2857,7 +2857,7 @@ class PcView : ThemedActivity(), AdapterFragmentCallbacks, ShakeDetector.Listene
             R.string.pcview_menu_more_actions,
             opensSubmenu = true
         )
-        if (paired && details.runningGameId != 0) {
+        if (paired && details.hasRunningApp()) {
             add(QUIT_ID, R.string.applist_menu_quit, destructive = true, sectionStart = true)
         }
     }

@@ -1,0 +1,181 @@
+name: Build Moonlight V+ Apollo (ARM64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: 'Run JVM unit tests before building APK'
+        type: boolean
+        default: true
+  push:
+    branches:
+      - master
+      - main
+      - 'apollo*'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+concurrency:
+  group: apollo-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  AUDIO_HAPTICS_SDK_REF: b3f97c3bb7500ea7b1985aea568e5c7b40308d3b
+  AUDIO_HAPTICS_SDK_DIR: ${{ github.workspace }}/.deps/moonlight-audio-haptics
+  GRADLE_OPTS: "-Dorg.gradle.configuration-cache=true"
+  TARGET_APP_ID: "com.limelight.vplus.apollo"
+
+jobs:
+  build-apollo-arm64:
+    name: test-and-build-arm64-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository (with recursive submodules)
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          fetch-tags: false
+
+      - name: Patch moonlight-common-c with Apollo LiSendExecServerCmd
+        run: python3 patches/apply-apollo-submodule-patch.py
+
+      - name: Checkout AlkaidLab audio-haptics SDK
+        uses: actions/checkout@v5
+        with:
+          repository: AlkaidLab/moonlight-audio-haptics
+          ref: ${{ env.AUDIO_HAPTICS_SDK_REF }}
+          path: .deps/moonlight-audio-haptics
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Cache Gradle build cache (rolling)
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: apollo-buildcache-${{ github.run_id }}
+          restore-keys: |
+            apollo-buildcache-
+
+      - name: Set up Android SDK / NDK / CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null
+
+      - name: Clean local.properties and ensure no mismatched google-services.json
+        run: rm -f local.properties app/google-services.json
+
+      - name: Grant execute permission for Gradle wrapper
+        run: chmod +x gradlew
+
+      - name: Run unit tests (nonRootDebug)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+        run: ./gradlew :app:testNonRootDebugUnitTest --stacktrace
+
+      - name: Prepare Release signing keystore (Secret > Repo stable key > Ephemeral key)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${SECRET_KEYSTORE_PASSWORD:-}" ] && [ -n "${SECRET_KEY_ALIAS:-}" ] && [ -n "${SECRET_KEY_PASSWORD:-}" ]; then
+            echo "Using keystore from GitHub Secrets"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/apollo-release.jks"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/apollo-release.jks"
+              echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$SECRET_KEY_ALIAS"
+              echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          elif [ -f "signing/apollo-release.jks" ]; then
+            echo "Using committed stable keystore: signing/apollo-release.jks"
+            {
+              echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/signing/apollo-release.jks"
+              echo "KEYSTORE_PASSWORD=apollo-vplus-release"
+              echo "KEY_ALIAS=apollo"
+              echo "KEY_PASSWORD=apollo-vplus-release"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No secret or signing/apollo-release.jks found; generating ephemeral keystore"
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/apollo-ephemeral.jks" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias apollo \
+              -storepass apollo-vplus-release \
+              -keypass apollo-vplus-release \
+              -dname "CN=Moonlight VPlus Apollo, OU=CI, O=ApolloFork, L=NA, ST=NA, C=CN"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/apollo-ephemeral.jks"
+              echo "KEYSTORE_PASSWORD=apollo-vplus-release"
+              echo "KEY_ALIAS=apollo"
+              echo "KEY_PASSWORD=apollo-vplus-release"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build signed nonRoot Release APK (arm64-v8a only)
+        run: >
+          ./gradlew :app:assembleNonRootRelease
+          -PtargetAbis=arm64-v8a
+          -PusbipTestAbi=arm64-v8a
+          --stacktrace
+
+      - name: Verify signed APK, package ID, and ARM64 native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          REL_DIR="app/build/outputs/apk/nonRoot/release"
+          SRC_APK=$(find "$REL_DIR" -maxdepth 1 -type f -name '*.apk' ! -name '*-unsigned.apk' -print -quit)
+          test -n "$SRC_APK"
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          OUT_APK="${REL_DIR}/Moonlight-VPlus-Apollo-arm64-${SHORT_SHA}.apk"
+          cp "$SRC_APK" "$OUT_APK"
+          echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
+
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$OUT_APK"
+
+          BADGING=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$OUT_APK")
+          echo "$BADGING" | grep -E "^(package:|application-label:)"
+          echo "$BADGING" | grep -q "package: name='${TARGET_APP_ID}'"
+
+          unzip -Z1 "$OUT_APK" > "$RUNNER_TEMP/apk-entries.txt"
+          for so in \
+            libmoonlight-core.so \
+            libmoonlight_haptics_android.so \
+            libmoonlight_usbip.so \
+            libpyrowave-shared.so \
+            libmoonlight-framegen.so \
+            libc++_shared.so; do
+            grep -Fx "lib/arm64-v8a/${so}" "$RUNNER_TEMP/apk-entries.txt"
+          done
+          if grep -q '^lib/armeabi-v7a/' "$RUNNER_TEMP/apk-entries.txt"; then
+            echo "ERROR: Unexpected armeabi-v7a libraries found in arm64-only APK"
+            exit 1
+          fi
+
+      - name: Upload signed ARM64 Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-vplus-apollo-arm64-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            ${{ env.OUT_APK }}
+            app/build/outputs/mapping/nonRootRelease/mapping.txt

@@ -155,7 +155,11 @@
     <!-- AppList activity -->
     <string name="applist_connect_msg">Connecting to PC…</string>
     <string name="applist_menu_start_with_vdd"> Start With Virtual Display </string>
+    <string name="applist_menu_start_primary_display">Start on Primary Display</string>
     <string name="applist_menu_start_with_last_settings">Start with Last Settings</string>
+    <string name="apollo_vdisplay_not_ready_title">Virtual Display Driver Not Ready</string>
+    <string name="apollo_vdisplay_not_ready_message">Apollo reports that the virtual display driver (SudoVDA) is not ready yet. Continue launching with a virtual display anyway?</string>
+    <string name="apollo_vdisplay_continue">Continue</string>
     <string name="applist_menu_resume">Resume Session</string>
     <string name="applist_menu_quit">Quit Session</string>
     <string name="applist_menu_quit_and_start">Quit Current Game and Start</string>
@@ -208,6 +212,18 @@
     <string name="game_menu_disconnect_and_quit">Quit Game and Disconnect</string>
     <string name="game_menu_cancel">Cancel</string>
     <string name="game_menu_send_keys">Special Keys</string>
+    <string name="game_menu_apollo_server_cmds">Apollo Server Commands</string>
+    <string name="game_menu_apollo_server_cmds_empty">No Apollo server commands available. Check that this device has Server Command permission on Apollo.</string>
+    <string name="game_menu_apollo_clipboard">Apollo Clipboard</string>
+    <string name="game_menu_apollo_upload_clipboard">Upload Clipboard to PC</string>
+    <string name="game_menu_apollo_fetch_clipboard">Fetch Clipboard from PC</string>
+    <string name="toast_apollo_clipboard_upload_ok">Clipboard uploaded to Apollo host</string>
+    <string name="toast_apollo_clipboard_upload_fail">Failed to upload clipboard (check Apollo permission)</string>
+    <string name="toast_apollo_clipboard_fetch_ok">Clipboard fetched from Apollo host</string>
+    <string name="toast_apollo_clipboard_fetch_empty">Apollo host clipboard is empty</string>
+    <string name="toast_apollo_clipboard_fetch_fail">Failed to fetch clipboard (check Apollo permission)</string>
+    <string name="toast_apollo_server_cmd_sent">Sent Apollo command: %1$s</string>
+    <string name="toast_apollo_server_cmd_failed">Failed to send Apollo command (code %1$d)</string>
     <string name="game_menu_send_keys_esc">Esc (Menu)</string>
     <string name="game_menu_send_keys_f11">F11 (Toggle Full Screen)</string>
     <string name="game_menu_send_keys_ctrl_v">Ctrl+V (Paste)</string>
@@ -706,8 +722,14 @@
     <string name="summary_checkbox_enable_sops">Let Foundation Sunshine adjust supported games on the host to match the requested stream resolution and quality. Can also improve capture with DLSS Frame Generation enabled.</string>
     <string name="title_checkbox_host_audio">Play audio on PC</string>
     <string name="summary_checkbox_host_audio">Play audio from the computer and this device</string>
+    <string name="title_checkbox_apollo_use_virtual_display">Use Apollo virtual display by default</string>
+    <string name="summary_checkbox_apollo_use_virtual_display">Automatically request an Apollo virtual display sized to your device when launching apps on an Apollo host.</string>
+    <string name="title_seekbar_apollo_scale_factor">Apollo virtual display scale factor</string>
+    <string name="summary_seekbar_apollo_scale_factor">Multiplies the Apollo virtual display resolution without changing stream encoding resolution (20% to 200%, default 100%).</string>
     <string name="title_checkbox_clipboard_sync_text">Sync clipboard text with PC</string>
-    <string name="summary_checkbox_clipboard_sync_text">Forward text copied on this device to the PC and vice versa. Warning: anything you copy (including passwords and 2FA codes) will leave this device.</string>
+    <string name="summary_checkbox_clipboard_sync_text">Forward text copied on this device to the PC and vice versa (supports both Foundation Sunshine and Apollo). Warning: anything you copy (including passwords and 2FA codes) will leave this device.</string>
+    <string name="title_checkbox_clipboard_hide_sensitive">Mark synced clipboard as sensitive</string>
+    <string name="summary_checkbox_clipboard_hide_sensitive">Hide synced clipboard previews on Android 13+ overlays.</string>
     <string name="title_checkbox_clipboard_sync_image">Sync clipboard images with PC</string>
     <string name="summary_checkbox_clipboard_sync_image">Forward images copied on this device to the PC. Large screenshots may use significant bandwidth.</string>
     <string name="title_screen_combination_mode">Screen Layout</string>
@@ -1557,6 +1579,12 @@
     <string name="title_seekbar_output_buffer_queue_limit">Decoded frame queue</string>
     <string name="summary_seekbar_output_buffer_queue_limit">Controls the maximum number of decoded frames that can be queued before rendering. Lower values reduce latency but may cause frame drops. Higher values improve smoothness but increase latency. ⚠️ Setting to 1 may cause crashes on some devices. Default: 2</string>
     <string name="suffix_seekbar_output_buffer_queue_limit">frames</string>
+    <string name="title_mtk_ultra_low_latency_mode">MediaTek Dimensity ultra-low latency mode (Artemide)</string>
+    <string name="summary_mtk_ultra_low_latency_mode">Enables progressive Artemide-style MediaTek tuning (zero preload, shallower decoder queue, max operating rate, post-start low-latency, and async ADPF). Pairs best with Minimum Latency frame pacing; falls back automatically if a decoder rejects options.</string>
+    <string name="title_mtk_vendor_ull_flag">Enable MTK vendor ultra-low-latency flag</string>
+    <string name="summary_mtk_vendor_ull_flag">Sends vendor.mtk.vdec.ultra-low-latency=1 on Dimensity codecs (omitted on Dolby Vision). Turn off if your ROM shows artifacts while keeping zero-preload and clock tuning.</string>
+    <string name="title_mtk_async_pipeline_boost">Async pipeline scheduling boost (ADPF + non-blocking prefetch)</string>
+    <string name="summary_mtk_async_pipeline_boost">Enables PerformanceHint (ADPF) reporting on Android 11+ async codec callbacks, urgent callback priority in Minimum Latency mode, and non-blocking input buffer prefetch.</string>
     <string name="title_force_mtk_max_operating_rate">Force MediaTek decoder maximum rate (Experimental)</string>
     <string name="summary_force_mtk_max_operating_rate">Compatibility override for MediaTek decoders only. It may reduce latency on some devices, but can cause severe delay on others. Leave off unless testing a known MediaTek decoder issue.</string>
     <string name="title_hevc_low_latency_mode">HEVC low-latency decoding</string>

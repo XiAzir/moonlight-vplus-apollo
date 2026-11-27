@@ -349,7 +349,8 @@ class AppSettingsManager(private val context: Context) {
             computer: ComputerDetails?,
             managerBinder: ComputerManagerService.ComputerManagerBinder,
             useVdd: Boolean? = null,
-            forceResumeCurrentSession: Boolean = false
+            forceResumeCurrentSession: Boolean = false,
+            virtualDisplay: Boolean? = null
     ): Intent {
         val useLastSettingsEnabled = isUseLastSettingsEnabled
 
@@ -363,7 +364,8 @@ class AppSettingsManager(private val context: Context) {
                     managerBinder,
                     lastSettings,
                     useVdd = useVdd,
-                    forceResumeCurrentSession = forceResumeCurrentSession
+                    forceResumeCurrentSession = forceResumeCurrentSession,
+                    virtualDisplay = virtualDisplay
                 )
             }
         }
@@ -374,7 +376,8 @@ class AppSettingsManager(private val context: Context) {
             computer!!,
             managerBinder,
             useVdd = useVdd,
-            forceResumeCurrentSession = forceResumeCurrentSession
+            forceResumeCurrentSession = forceResumeCurrentSession,
+            virtualDisplay = virtualDisplay
         )
     }
 

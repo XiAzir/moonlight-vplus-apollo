@@ -7,8 +7,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import androidx.core.content.FileProvider
 import com.limelight.LimeLog
 import com.limelight.nvstream.http.ClipboardBlobUploadResult
@@ -56,7 +58,21 @@ class ClipboardSyncManager(
     private val syncImage: Boolean,
     private val fileProviderAuthority: String,
     private val nvHttpProvider: (() -> NvHTTP?)? = null,
+    private val transport: Transport = Transport.SUNSHINE_ENET,
+    private val apolloPermission: Int = -1,
+    private val hideSensitiveContent: Boolean = false,
 ) : MoonBridge.ClipboardListener {
+
+    enum class Transport {
+        SUNSHINE_ENET,
+        APOLLO_HTTP,
+    }
+
+    private val canApolloWrite: Boolean
+        get() = apolloPermission < 0 || (apolloPermission and APOLLO_PERM_CLIPBOARD_SET) != 0
+
+    private val canApolloRead: Boolean
+        get() = apolloPermission < 0 || (apolloPermission and APOLLO_PERM_CLIPBOARD_READ) != 0
 
     private val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -118,6 +134,115 @@ class ClipboardSyncManager(
         }
     }
 
+    /**
+     * Apollo hosts do not push clipboard changes over ENet 0x5508; pull text on focus loss.
+     */
+    fun onFocusLost() {
+        if (transport != Transport.APOLLO_HTTP || !syncText || !canApolloRead) return
+        pullApolloClipboardInternal(forceApply = false, onResult = null)
+    }
+
+    fun pullBeforeDisconnect() {
+        if (transport != Transport.APOLLO_HTTP || !syncText || !canApolloRead) return
+        val provider = nvHttpProvider ?: return
+        Thread({
+            try {
+                val nvHttp = provider() ?: return@Thread
+                val remoteText = nvHttp.getApolloClipboard()
+                if (remoteText.isEmpty()) return@Thread
+                val bytes = remoteText.toByteArray(Charsets.UTF_8)
+                val fp = fingerprint(MoonBridge.LI_CLIPBOARD_KIND_TEXT, bytes)
+                if (fp == lastDispatchedFingerprint) return@Thread
+                lastDispatchedFingerprint = fp
+                applyInboundText(bytes)
+            } catch (t: Throwable) {
+                LimeLog.warning("Apollo disconnect clipboard pull failed: ${t.message}")
+            }
+        }, "ApolloClipboardDisconnectPull").apply { isDaemon = true }.start()
+    }
+
+    fun pushApolloClipboardNow(onResult: (Boolean) -> Unit) {
+        if (!canApolloWrite) {
+            mainHandler.post { onResult(false) }
+            return
+        }
+        val clip = clipboard.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        } else {
+            ""
+        }
+        if (text.isEmpty()) {
+            mainHandler.post { onResult(false) }
+            return
+        }
+        val provider = nvHttpProvider ?: run {
+            mainHandler.post { onResult(false) }
+            return
+        }
+        val runner = Runnable {
+            val ok = try {
+                val nvHttp = provider()
+                if (nvHttp != null && nvHttp.sendApolloClipboard(text)) {
+                    lastDispatchedFingerprint = fingerprint(
+                        MoonBridge.LI_CLIPBOARD_KIND_TEXT,
+                        text.toByteArray(Charsets.UTF_8),
+                    )
+                    true
+                } else {
+                    false
+                }
+            } catch (t: Throwable) {
+                LimeLog.warning("Apollo manual clipboard push failed: ${t.message}")
+                false
+            }
+            mainHandler.post { onResult(ok) }
+        }
+        blobExecutor?.execute(runner) ?: Thread(runner, "ApolloClipboardManualPush").apply { isDaemon = true }.start()
+    }
+
+    fun pullApolloClipboardNow(onResult: (success: Boolean, hasText: Boolean) -> Unit) {
+        if (!canApolloRead) {
+            mainHandler.post { onResult(false, false) }
+            return
+        }
+        pullApolloClipboardInternal(forceApply = true, onResult = onResult)
+    }
+
+    private fun pullApolloClipboardInternal(
+        forceApply: Boolean,
+        onResult: ((success: Boolean, hasText: Boolean) -> Unit)?,
+    ) {
+        val provider = nvHttpProvider ?: run {
+            onResult?.let { cb -> mainHandler.post { cb(false, false) } }
+            return
+        }
+        val runner = Runnable {
+            try {
+                val nvHttp = provider() ?: run {
+                    onResult?.let { cb -> mainHandler.post { cb(false, false) } }
+                    return@Runnable
+                }
+                val remoteText = nvHttp.getApolloClipboard()
+                if (remoteText.isEmpty()) {
+                    onResult?.let { cb -> mainHandler.post { cb(true, false) } }
+                    return@Runnable
+                }
+                val bytes = remoteText.toByteArray(Charsets.UTF_8)
+                val fp = fingerprint(MoonBridge.LI_CLIPBOARD_KIND_TEXT, bytes)
+                if (forceApply || fp != lastDispatchedFingerprint) {
+                    lastDispatchedFingerprint = fp
+                    applyInboundText(bytes)
+                }
+                onResult?.let { cb -> mainHandler.post { cb(true, true) } }
+            } catch (t: Throwable) {
+                LimeLog.warning("Apollo clipboard pull failed: ${t.message}")
+                onResult?.let { cb -> mainHandler.post { cb(false, false) } }
+            }
+        }
+        blobExecutor?.execute(runner) ?: Thread(runner, "ApolloClipboardPull").apply { isDaemon = true }.start()
+    }
+
     // ---------------------------------------------------------------------
     // Outbound: Android clipboard → host
     // ---------------------------------------------------------------------
@@ -131,6 +256,17 @@ class ClipboardSyncManager(
         if (clip.itemCount == 0) return
         val item = clip.getItemAt(0)
         val desc = clip.description ?: return
+
+        if (transport == Transport.APOLLO_HTTP) {
+            if (!syncText || !canApolloWrite) return
+            if (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) {
+                val text = item.coerceToText(context)?.toString().orEmpty()
+                if (text.isNotEmpty()) {
+                    sendApolloText(text)
+                }
+            }
+            return
+        }
 
         // Image takes precedence — typed content URIs normally advertise image/*,
         // while raw and legacy URI clips use text/uri-list.
@@ -148,6 +284,27 @@ class ClipboardSyncManager(
                     text.toByteArray(Charsets.UTF_8),
                     "文本",
                 )
+            }
+        }
+    }
+
+    private fun sendApolloText(text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return
+        val fp = fingerprint(MoonBridge.LI_CLIPBOARD_KIND_TEXT, bytes)
+        if (fp == lastDispatchedFingerprint) return
+        lastDispatchedFingerprint = fp
+        val executor = blobExecutor ?: return
+        val provider = nvHttpProvider ?: return
+        executor.execute {
+            try {
+                val nvHttp = provider() ?: return@execute
+                val ok = nvHttp.sendApolloClipboard(text)
+                if (!ok) {
+                    LimeLog.warning("Apollo clipboard upload rejected by host")
+                }
+            } catch (t: Throwable) {
+                LimeLog.warning("Apollo clipboard upload failed: ${t.message}")
             }
         }
     }
@@ -311,7 +468,18 @@ class ClipboardSyncManager(
 
     private fun applyInboundText(data: ByteArray) {
         val text = String(data, Charsets.UTF_8)
-        postToClipboard { ClipData.newPlainText("Sunshine", text) }
+        postToClipboard {
+            val clip = ClipData.newPlainText(
+                if (transport == Transport.APOLLO_HTTP) "Apollo" else "Sunshine",
+                text,
+            )
+            if (hideSensitiveContent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            clip
+        }
     }
 
     private fun applyInboundPng(data: ByteArray) {
@@ -469,6 +637,8 @@ class ClipboardSyncManager(
         private const val MIME_TEXT = "text/plain;charset=utf-8"
         private const val MIME_PNG = "image/png"
         private const val MIME_IMAGE_WILDCARD = "image/*"
+        private const val APOLLO_PERM_CLIPBOARD_SET = 0x00010000
+        private const val APOLLO_PERM_CLIPBOARD_READ = 0x00020000
         private val TEXT_CHARSET_REGEX = Regex(""";\s*charset=([^;\s]+)""")
     }
 }

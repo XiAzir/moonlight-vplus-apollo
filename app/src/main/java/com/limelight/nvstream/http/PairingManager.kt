@@ -41,7 +41,10 @@ class PairingManager(
      * 配对处理
      */
     @Throws(IOException::class, XmlPullParserException::class, InterruptedException::class)
-    fun pair(serverInfo: String, pin: String): PairResult {
+    fun pair(serverInfo: String, pin: String): PairResult = pair(serverInfo, pin, null)
+
+    @Throws(IOException::class, XmlPullParserException::class, InterruptedException::class)
+    fun pair(serverInfo: String, pin: String, passphrase: String?): PairResult {
         val hashAlgo: PairingHashAlgorithm
 
         val serverMajorVersion = http.getServerMajorVersion(serverInfo)
@@ -54,9 +57,17 @@ class PairingManager(
 
         val salt = generateRandomBytes(16)
         val aesKey = generateAesKey(hashAlgo, saltPin(salt, pin))
+        val saltStr = bytesToHex(salt)
+
+        var pairingArguments = "phrase=getservercert&salt=$saltStr&clientcert=${bytesToHex(pemCertBytes)}"
+        if (!passphrase.isNullOrEmpty()) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val otpHash = digest.digest((pin + saltStr + passphrase).toByteArray(Charsets.UTF_8))
+            pairingArguments += "&otpauth=${bytesToHex(otpHash)}"
+        }
 
         val getCert = http.executePairingCommand(
-            "phrase=getservercert&salt=${bytesToHex(salt)}&clientcert=${bytesToHex(pemCertBytes)}",
+            pairingArguments,
             false
         )
 

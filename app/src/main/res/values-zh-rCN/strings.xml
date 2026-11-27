@@ -106,8 +106,12 @@
     <string name="perf_overlay_dectime">平均解码时间： %1$.2f ms</string>
     <!-- AppList activity -->
     <string name="applist_connect_msg"> 正在连接电脑…… </string>
-    <string name="applist_menu_start_with_vdd"> 就是要用虚拟显示器～ </string>
+    <string name="applist_menu_start_with_vdd"> 使用虚拟显示器启动 </string>
+    <string name="applist_menu_start_primary_display">使用主显示器启动</string>
     <string name="applist_menu_start_with_last_settings">使用上一次设置启动</string>
+    <string name="apollo_vdisplay_not_ready_title">虚拟显示器驱动未就绪</string>
+    <string name="apollo_vdisplay_not_ready_message">Apollo 报告虚拟显示器驱动（SudoVDA）尚未就绪，是否仍然尝试使用虚拟显示器启动？</string>
+    <string name="apollo_vdisplay_continue">仍然启动</string>
     <string name="applist_menu_resume"> 恢复串流 </string>
     <string name="applist_menu_quit"> 退出串流 </string>
     <string name="applist_menu_quit_and_start"> 退出当前游戏并开始这个游戏 </string>
@@ -157,6 +161,18 @@
     <string name="game_menu_disconnect_and_quit">退出串流</string>
     <string name="game_menu_cancel"> 取消 </string>
     <string name="game_menu_send_keys">发送特殊按键</string>
+    <string name="game_menu_apollo_server_cmds">Apollo 服务器命令</string>
+    <string name="game_menu_apollo_server_cmds_empty">当前没有可用的 Apollo 服务器命令，请确认主机端已授予此设备 Server Command 权限。</string>
+    <string name="game_menu_apollo_clipboard">Apollo 剪贴板</string>
+    <string name="game_menu_apollo_upload_clipboard">上传剪贴板到电脑</string>
+    <string name="game_menu_apollo_fetch_clipboard">从电脑获取剪贴板</string>
+    <string name="toast_apollo_clipboard_upload_ok">已上传剪贴板到 Apollo 主机</string>
+    <string name="toast_apollo_clipboard_upload_fail">上传剪贴板失败（请检查 Apollo 剪贴板权限）</string>
+    <string name="toast_apollo_clipboard_fetch_ok">已从 Apollo 主机获取剪贴板</string>
+    <string name="toast_apollo_clipboard_fetch_empty">Apollo 主机剪贴板为空</string>
+    <string name="toast_apollo_clipboard_fetch_fail">获取剪贴板失败（请检查 Apollo 剪贴板权限）</string>
+    <string name="toast_apollo_server_cmd_sent">已发送 Apollo 命令：%1$s</string>
+    <string name="toast_apollo_server_cmd_failed">发送 Apollo 命令失败（错误码 %1$d）</string>
     <string name="game_menu_send_keys_esc">发送 ESC</string>
     <string name="game_menu_send_keys_f11">发送 F11 (全屏状态切换)</string>
     <string name="game_menu_send_keys_ctrl_v">发送 CTRL + V (粘贴剪贴板)</string>
@@ -543,8 +559,14 @@
     <string name="summary_checkbox_enable_sops">让主机上的 Foundation Sunshine 按请求的串流分辨率和画质调整受支持游戏，并可改善 DLSS 帧生成（插帧）时的画面捕获。</string>
     <string name="title_checkbox_host_audio">同时在主机播放声音</string>
     <string name="summary_checkbox_host_audio">在主机和本设备上同时输出串流音频。</string>
+    <string name="title_checkbox_apollo_use_virtual_display">默认使用 Apollo 虚拟显示器</string>
+    <string name="summary_checkbox_apollo_use_virtual_display">连接 Apollo 主机启动应用时，默认自动创建匹配本机分辨率与刷新率的虚拟显示器，断开后自动销毁。</string>
+    <string name="title_seekbar_apollo_scale_factor">Apollo 虚拟显示器缩放比例</string>
+    <string name="summary_seekbar_apollo_scale_factor">仅按比例缩放 Apollo 虚拟显示器分辨率，不改变串流编码分辨率（20%–200%，默认 100%）。</string>
     <string name="title_checkbox_clipboard_sync_text">同步剪贴板文本</string>
-    <string name="summary_checkbox_clipboard_sync_text">本机复制的文本会同步到主机，反之亦然。注意：所有复制内容（包括密码、验证码）都会离开本设备。</string>
+    <string name="summary_checkbox_clipboard_sync_text">本机复制的文本会同步到主机，反之亦然（同时兼容 Foundation Sunshine 与 Apollo）。注意：所有复制内容（包括密码、验证码）都会离开本设备。</string>
+    <string name="title_checkbox_clipboard_hide_sensitive">将同步的剪贴板标记为敏感内容</string>
+    <string name="summary_checkbox_clipboard_hide_sensitive">在 Android 13+ 系统浮窗中隐藏远程同步过来的剪贴板预览。</string>
     <string name="title_checkbox_clipboard_sync_image">同步剪贴板图片</string>
     <string name="summary_checkbox_clipboard_sync_image">本机复制的图片会同步到主机。截图较大时可能消耗较多流量。</string>
     <string name="category_advanced_settings">高级设置</string>
@@ -2313,6 +2335,12 @@
     <string name="title_enable_external_config_sync">启用自动设置同步？</string>
     <string name="message_enable_external_config_sync">Moonlight 会与这个文件夹双向合并设置：当前设备上的较新设置会保存到文件夹，文件夹中属于同一设备的较新设置也可能被自动应用。</string>
     <string name="config_sync_action_enable">启用同步</string>
+    <string name="title_mtk_ultra_low_latency_mode">天玑超低延迟模式（Artemide 风格）</string>
+    <string name="summary_mtk_ultra_low_latency_mode">针对联发科天玑解码器启用零预加载、浅队列、最高运行速率、启动后低延迟激活与异步 ADPF 调频。推荐搭配“最低延迟”帧步调，若解码器不兼容会自动逐级回退。</string>
+    <string name="title_mtk_vendor_ull_flag">启用 MTK 厂商超低延迟标志（ULL）</string>
+    <string name="summary_mtk_vendor_ull_flag">向天玑解码器下发 vendor.mtk.vdec.ultra-low-latency=1（杜比视界自动省略）。若个别系统出现花屏可单独关闭，仍保留零预加载与满频优化。</string>
+    <string name="title_mtk_async_pipeline_boost">异步管线低延迟调度（ADPF + 无阻塞预取）</string>
+    <string name="summary_mtk_async_pipeline_boost">在 Android 11+ 异步回调线程启用 ADPF 性能提示、最低延迟模式下提升回调优先级并开启无阻塞输入缓冲预取。</string>
     <string name="title_force_mtk_max_operating_rate">强制联发科解码器最高运行速率（实验性）</string>
     <string name="summary_force_mtk_max_operating_rate">仅用于联发科解码器的兼容性选项。在部分设备上可能降低延迟，也可能在另一些设备上造成严重延迟；除非在排查已知联发科解码问题，否则请保持关闭。</string>
     <string name="title_hevc_low_latency_mode">HEVC 低延迟解码</string>

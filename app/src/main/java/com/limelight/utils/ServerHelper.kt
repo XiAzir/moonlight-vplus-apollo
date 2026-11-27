@@ -56,7 +56,8 @@ object ServerHelper {
         lastSettings: PreferenceConfiguration? = null,
         screenCombinationMode: Int = -1,
         useVdd: Boolean? = null,
-        forceResumeCurrentSession: Boolean = false
+        forceResumeCurrentSession: Boolean = false,
+        virtualDisplay: Boolean? = null
     ): Intent {
         return Intent(parent, Game::class.java).apply {
             putExtra(Game.EXTRA_HOST, computer.activeAddress!!.address)
@@ -65,11 +66,16 @@ object ServerHelper {
             putExtra(Game.EXTRA_APP_NAME, app.appName)
             putExtra(Game.EXTRA_APP_ID, app.appId)
             putExtra(Game.EXTRA_APP_HDR, app.isHdrSupported())
+            app.appUUID?.takeIf { it.isNotEmpty() }?.let { putExtra(Game.EXTRA_APP_UUID, it) }
             putExtra(Game.EXTRA_UNIQUEID, managerBinder.getUniqueId())
             putExtra(Game.EXTRA_PC_UUID, computer.uuid)
             putExtra(Game.EXTRA_PC_NAME, computer.name)
             putExtra(Game.EXTRA_PAIR_NAME, computer.getPairName(parent))
             useVdd?.let { putExtra(Game.EXTRA_PC_USEVDD, it) }
+            virtualDisplay?.let { putExtra(Game.EXTRA_VDISPLAY, it) }
+            if (computer.serverCommands.isNotEmpty()) {
+                putStringArrayListExtra(Game.EXTRA_SERVER_COMMANDS, ArrayList(computer.serverCommands))
+            }
             app.cmdList?.let { putExtra(Game.EXTRA_APP_CMD, it.toString()) }
             try {
                 computer.serverCert?.let { putExtra(Game.EXTRA_SERVER_CERT, it.encoded) }

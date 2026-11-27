@@ -70,6 +70,21 @@ class ComputerDetails {
     var sunshineVersion: String? = null
     var supportsDesktopSpecialApp = false
     var vddCapabilityVersion: Int? = null
+    // Apollo transient attributes
+    var permission = -1
+    var vDisplaySupported = false
+    var vDisplayDriverReady = false
+    var serverCommands: List<String> = emptyList()
+    var runningGameUUID: String? = null
+
+    val isApolloHost: Boolean
+        get() = permission >= 0 || vDisplaySupported || serverCommands.isNotEmpty() || !runningGameUUID.isNullOrEmpty()
+
+    fun hasRunningApp(): Boolean = runningGameId != 0 || !runningGameUUID.isNullOrEmpty()
+
+    fun isAppRunning(app: NvApp): Boolean =
+        (runningGameId != 0 && runningGameId == app.appId) ||
+            (!runningGameUUID.isNullOrEmpty() && runningGameUUID == app.appUUID)
 
     constructor()
 
@@ -139,6 +154,11 @@ class ComputerDetails {
         }
         this.supportsDesktopSpecialApp = details.supportsDesktopSpecialApp
         this.vddCapabilityVersion = details.vddCapabilityVersion
+        this.permission = details.permission
+        this.vDisplaySupported = details.vDisplaySupported
+        this.vDisplayDriverReady = details.vDisplayDriverReady
+        this.serverCommands = ArrayList(details.serverCommands)
+        this.runningGameUUID = details.runningGameUUID
 
         this.availableAddresses = ArrayList(details.availableAddresses)
     }
@@ -261,6 +281,22 @@ class ComputerDetails {
         str.append("Sunshine Version: ").append(getSunshineVersionDisplay()).append("\n")
         str.append("Desktop Special App Support: ").append(supportsDesktopSpecialApp).append("\n")
         str.append("VDD Capability Version: ").append(vddCapabilityVersion).append("\n")
+        if (isApolloHost) {
+            str.append("Apollo Virtual Display: ")
+                .append(if (vDisplaySupported) "Supported" else "Unsupported")
+                .append(" (Driver: ")
+                .append(if (vDisplayDriverReady) "Ready" else "Not Ready")
+                .append(")\n")
+            if (permission >= 0) {
+                str.append("Apollo Permissions: 0x").append(permission.toString(16)).append("\n")
+            }
+            if (!runningGameUUID.isNullOrEmpty()) {
+                str.append("Running Game UUID: ").append(runningGameUUID).append("\n")
+            }
+            if (serverCommands.isNotEmpty()) {
+                str.append("Apollo Server Commands: ").append(serverCommands.size).append("\n")
+            }
+        }
         return str.toString()
     }
 

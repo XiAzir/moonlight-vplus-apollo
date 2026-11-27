@@ -237,6 +237,12 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
     /** When false, SmartAudioRenderer skips PCM/AC3 passthrough and always uses the software renderer. */
     var enableAudioPassthrough = false
     var forceMtkMaxOperatingRate = false
+    var mtkUltraLowLatencyMode = false
+    var mtkVendorUllFlag = true
+    var mtkAsyncPipelineBoost = true
+    var apolloUseVirtualDisplay = false
+    var apolloScaleFactor = DEFAULT_APOLLO_SCALE_FACTOR
+    var hideClipboardContent = false
     /** HEVC 解码器低延迟模式：AUTO 按 Amlogic 类规则跳过，OFF 全局跳过，ON 恢复旧行为。 */
     var hevcLowLatencyMode = HEVC_LOW_LATENCY_AUTO
     var reduceRefreshRate = false
@@ -424,6 +430,12 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
                 .putBoolean(SCREEN_DS5_SINGLE_TAP_TO_CLICK_PREF_STRING, screenDs5SingleTapToClick)
                 .putString(SCREEN_DS5_TOUCHPAD_ZONE_RECT_PREF_STRING, screenDs5TouchpadZoneRect)
                 .putBoolean(FORCE_MTK_MAX_OPERATING_RATE_PREF_STRING, forceMtkMaxOperatingRate)
+                .putBoolean(MTK_ULTRA_LOW_LATENCY_MODE_PREF_STRING, mtkUltraLowLatencyMode)
+                .putBoolean(MTK_VENDOR_ULL_FLAG_PREF_STRING, mtkVendorUllFlag)
+                .putBoolean(MTK_ASYNC_PIPELINE_BOOST_PREF_STRING, mtkAsyncPipelineBoost)
+                .putBoolean(APOLLO_USE_VIRTUAL_DISPLAY_PREF_STRING, apolloUseVirtualDisplay)
+                .putInt(APOLLO_SCALE_FACTOR_PREF_STRING, apolloScaleFactor)
+                .putBoolean(CLIPBOARD_HIDE_SENSITIVE_PREF_STRING, hideClipboardContent)
                 .putString(
                     HEVC_LOW_LATENCY_MODE_PREF_STRING,
                     when (hevcLowLatencyMode) {
@@ -625,6 +637,12 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         copy.absoluteMouseMode = absoluteMouseMode
         copy.mouseAxisCorrection = this.mouseAxisCorrection
         copy.forceMtkMaxOperatingRate = this.forceMtkMaxOperatingRate
+        copy.mtkUltraLowLatencyMode = this.mtkUltraLowLatencyMode
+        copy.mtkVendorUllFlag = this.mtkVendorUllFlag
+        copy.mtkAsyncPipelineBoost = this.mtkAsyncPipelineBoost
+        copy.apolloUseVirtualDisplay = this.apolloUseVirtualDisplay
+        copy.apolloScaleFactor = this.apolloScaleFactor
+        copy.hideClipboardContent = this.hideClipboardContent
         copy.hevcLowLatencyMode = this.hevcLowLatencyMode
         copy.enableDoubleClickDrag = this.enableDoubleClickDrag
         copy.enableLocalCursorRendering = this.enableLocalCursorRendering
@@ -752,6 +770,18 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         private const val DEFAULT_ENABLE_AUDIO_PASSTHROUGH = false
         private const val FORCE_MTK_MAX_OPERATING_RATE_PREF_STRING = "checkbox_force_mtk_max_operating_rate"
         private const val DEFAULT_FORCE_MTK_MAX_OPERATING_RATE = false
+        private const val MTK_ULTRA_LOW_LATENCY_MODE_PREF_STRING = "checkbox_mtk_ultra_low_latency_mode"
+        private const val DEFAULT_MTK_ULTRA_LOW_LATENCY_MODE = false
+        private const val MTK_VENDOR_ULL_FLAG_PREF_STRING = "checkbox_mtk_vendor_ull_flag"
+        private const val DEFAULT_MTK_VENDOR_ULL_FLAG = true
+        private const val MTK_ASYNC_PIPELINE_BOOST_PREF_STRING = "checkbox_mtk_async_pipeline_boost"
+        private const val DEFAULT_MTK_ASYNC_PIPELINE_BOOST = true
+        const val APOLLO_USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_apollo_use_virtual_display"
+        private const val DEFAULT_APOLLO_USE_VIRTUAL_DISPLAY = false
+        const val APOLLO_SCALE_FACTOR_PREF_STRING = "seekbar_apollo_scale_factor"
+        const val DEFAULT_APOLLO_SCALE_FACTOR = 100
+        private const val CLIPBOARD_HIDE_SENSITIVE_PREF_STRING = "checkbox_clipboard_hide_sensitive"
+        private const val DEFAULT_CLIPBOARD_HIDE_SENSITIVE = false
         const val HEVC_LOW_LATENCY_AUTO = 0
         const val HEVC_LOW_LATENCY_ON = 1
         const val HEVC_LOW_LATENCY_OFF = 2
@@ -1766,6 +1796,30 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
             config.forceMtkMaxOperatingRate = prefs.getBoolean(
                 FORCE_MTK_MAX_OPERATING_RATE_PREF_STRING,
                 DEFAULT_FORCE_MTK_MAX_OPERATING_RATE
+            )
+            config.mtkUltraLowLatencyMode = prefs.getBoolean(
+                MTK_ULTRA_LOW_LATENCY_MODE_PREF_STRING,
+                DEFAULT_MTK_ULTRA_LOW_LATENCY_MODE
+            )
+            config.mtkVendorUllFlag = prefs.getBoolean(
+                MTK_VENDOR_ULL_FLAG_PREF_STRING,
+                DEFAULT_MTK_VENDOR_ULL_FLAG
+            )
+            config.mtkAsyncPipelineBoost = prefs.getBoolean(
+                MTK_ASYNC_PIPELINE_BOOST_PREF_STRING,
+                DEFAULT_MTK_ASYNC_PIPELINE_BOOST
+            )
+            config.apolloUseVirtualDisplay = prefs.getBoolean(
+                APOLLO_USE_VIRTUAL_DISPLAY_PREF_STRING,
+                DEFAULT_APOLLO_USE_VIRTUAL_DISPLAY
+            )
+            config.apolloScaleFactor = prefs.getInt(
+                APOLLO_SCALE_FACTOR_PREF_STRING,
+                DEFAULT_APOLLO_SCALE_FACTOR
+            ).coerceIn(20, 200)
+            config.hideClipboardContent = prefs.getBoolean(
+                CLIPBOARD_HIDE_SENSITIVE_PREF_STRING,
+                DEFAULT_CLIPBOARD_HIDE_SENSITIVE
             )
             config.hevcLowLatencyMode = when (
                 prefs.getString(HEVC_LOW_LATENCY_MODE_PREF_STRING, DEFAULT_HEVC_LOW_LATENCY_MODE)

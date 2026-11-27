@@ -135,6 +135,8 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         private const val CREATE_SHORTCUT_ID = 6
         private const val HIDE_APP_ID = 7
         private const val START_WITH_LAST_SETTINGS_ID = 8
+        private const val START_WITH_VDISPLAY_ID = 9
+        private const val START_WITH_PRIMARY_DISPLAY_ID = 10
 
         // ==================== Intent Extras & 偏好键 ====================
         const val HIDDEN_APPS_PREF_FILENAME = "HiddenApps"
@@ -1014,22 +1016,46 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
      *
      * @param app 应用对象
      */
-    private fun startStreamWithLastSettingsIfEnabled(app: AppObject, forceResumeCurrentSession: Boolean = false) {
+    private fun startStreamWithLastSettingsIfEnabled(
+        app: AppObject,
+        forceResumeCurrentSession: Boolean = false,
+        virtualDisplayOverride: Boolean? = null
+    ) {
         var displayGuid: String? = null
         var useVdd: Boolean? = null
 
-        if (displayOptions.isNotEmpty() && availableDisplays != null) {
-            val selectedId = selectedDisplayId
-            if (selectedId == VIRTUAL_DISPLAY_ID) {
-                useVdd = true
-            } else if (selectedId != null && selectedId >= 0 && selectedId < (availableDisplays?.size ?: 0)) {
+        val selectedId = selectedDisplayId
+        if (selectedId == VIRTUAL_DISPLAY_ID && displayOptions.isNotEmpty()) {
+            useVdd = true
+        } else if (displayOptions.isNotEmpty() && availableDisplays != null) {
+            if (selectedId != null && selectedId >= 0 && selectedId < (availableDisplays?.size ?: 0)) {
                 val selectedDisplay = availableDisplays!![selectedId]
                 displayGuid = selectedDisplay.guid.ifEmpty { selectedDisplay.name }
                 useVdd = false
             }
         }
 
-            doStartStream(app, displayGuid, useVdd, forceResumeCurrentSession)
+        val comp = computer
+        val effectiveVirtualDisplay: Boolean? = when {
+            virtualDisplayOverride != null -> virtualDisplayOverride
+            selectedId == VIRTUAL_DISPLAY_ID -> true
+            comp?.isApolloHost == true && PreferenceConfiguration.readPreferences(this).apolloUseVirtualDisplay -> true
+            else -> null
+        }
+
+        if (effectiveVirtualDisplay == true && comp?.isApolloHost == true && !comp.vDisplayDriverReady) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.apollo_vdisplay_not_ready_title)
+                .setMessage(R.string.apollo_vdisplay_not_ready_message)
+                .setPositiveButton(R.string.apollo_vdisplay_continue) { _, _ ->
+                    doStartStream(app, displayGuid, useVdd, forceResumeCurrentSession, effectiveVirtualDisplay)
+                }
+                .setNegativeButton(R.string.applist_menu_cancel, null)
+                .show()
+            return
+        }
+
+        doStartStream(app, displayGuid, useVdd, forceResumeCurrentSession, effectiveVirtualDisplay)
     }
 
     // ==================== 顶部下拉面板 ====================
@@ -1183,6 +1209,8 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
                 val supportsVdd = catalog?.supportsVdd(computer?.vddCapabilityVersion) == true
                 if (catalog != null && (catalog.displays.isNotEmpty() || supportsVdd)) {
                     updateDisplaySelectionUI(catalog, supportsVdd)
+                } else if (computer?.vDisplaySupported == true) {
+                    applyApolloVirtualDisplayFallbackOption()
                 } else {
                     displayOptions = emptyList()
                     selectedDisplayId = null
@@ -1190,11 +1218,27 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
                 }
             } catch (e: Exception) {
                 LimeLog.warning("Failed to get displays: " + e.message)
-                displayOptions = emptyList()
-                selectedDisplayId = null
-                updateAppViewTargetReminder()
+                if (computer?.vDisplaySupported == true) {
+                    applyApolloVirtualDisplayFallbackOption()
+                } else {
+                    displayOptions = emptyList()
+                    selectedDisplayId = null
+                    updateAppViewTargetReminder()
+                }
             }
         }
+    }
+
+    private fun applyApolloVirtualDisplayFallbackOption() {
+        availableDisplays = emptyList()
+        displayOptions = listOf(
+            AppDisplayOption(
+                VIRTUAL_DISPLAY_ID,
+                resources.getString(R.string.applist_menu_start_with_vdd)
+            )
+        )
+        selectedDisplayId = null
+        updateAppViewTargetReminder()
     }
 
     /**
@@ -1242,7 +1286,13 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
      * @param displayName 选择的显示器名称，如果为null则不指定显示器
      * @param useVdd 是否使用VDD虚拟显示器
      */
-    private fun doStartStream(app: AppObject, displayName: String?, useVdd: Boolean?, forceResumeCurrentSession: Boolean = false) {
+    private fun doStartStream(
+        app: AppObject,
+        displayName: String?,
+        useVdd: Boolean?,
+        forceResumeCurrentSession: Boolean = false,
+        virtualDisplay: Boolean? = null
+    ) {
         val comp = computer ?: run {
             Toast.makeText(this, resources.getText(R.string.lost_connection), Toast.LENGTH_SHORT).show()
             return
@@ -1253,7 +1303,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         }
 
         if (PairStatePreflight.hasTrustedPairState(comp)) {
-            launchStartStream(app, comp, binder, displayName, useVdd, forceResumeCurrentSession)
+            launchStartStream(app, comp, binder, displayName, useVdd, forceResumeCurrentSession, virtualDisplay)
             return
         }
 
@@ -1269,7 +1319,7 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
             }
 
             if (!isFinishing && !isDestroyed) {
-                launchStartStream(app, comp, binder, displayName, useVdd, forceResumeCurrentSession)
+                launchStartStream(app, comp, binder, displayName, useVdd, forceResumeCurrentSession, virtualDisplay)
             }
         }
     }
@@ -1280,14 +1330,16 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
         binder: ComputerManagerService.ComputerManagerBinder,
         displayName: String?,
         useVdd: Boolean?,
-        forceResumeCurrentSession: Boolean
+        forceResumeCurrentSession: Boolean,
+        virtualDisplay: Boolean? = null
     ) {
         if (appSettingsManager != null) {
             // 使用AppSettingsManager统一管理启动逻辑
             val startIntent = appSettingsManager?.createStartIntentWithLastSettingsIfEnabled(
                     this, app.app, comp, binder,
                     useVdd = useVdd,
-                    forceResumeCurrentSession = forceResumeCurrentSession)
+                    forceResumeCurrentSession = forceResumeCurrentSession,
+                    virtualDisplay = virtualDisplay)
             if (displayName != null) {
                 startIntent?.putExtra(Game.EXTRA_DISPLAY_NAME, displayName)
             }
@@ -1299,7 +1351,8 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
             val startIntent = ServerHelper.createStartIntent(
                     this, app.app, comp, binder,
                     useVdd = useVdd,
-                    forceResumeCurrentSession = forceResumeCurrentSession)
+                    forceResumeCurrentSession = forceResumeCurrentSession,
+                    virtualDisplay = virtualDisplay)
             if (displayName != null) {
                 startIntent.putExtra(Game.EXTRA_DISPLAY_NAME, displayName)
             }
@@ -1624,11 +1677,24 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
             ))
         }
 
-        if (lastRunningAppId != 0) {
-            if (lastRunningAppId == selectedApp.app.appId) {
+        val isThisAppRunning = computer?.isAppRunning(selectedApp.app) == true ||
+            (lastRunningAppId != 0 && lastRunningAppId == selectedApp.app.appId)
+        val hasAnyRunningApp = computer?.hasRunningApp() == true || lastRunningAppId != 0
+
+        if (hasAnyRunningApp) {
+            if (isThisAppRunning) {
                 add(START_OR_RESUME_ID, R.string.applist_menu_resume)
             } else {
                 add(START_WITH_QUIT, R.string.applist_menu_quit_and_start)
+            }
+        }
+
+        if (computer?.vDisplaySupported == true && !isThisAppRunning) {
+            val defaultApolloVDisplay = PreferenceConfiguration.readPreferences(this@AppView).apolloUseVirtualDisplay
+            if (defaultApolloVDisplay) {
+                add(START_WITH_PRIMARY_DISPLAY_ID, R.string.applist_menu_start_primary_display)
+            } else {
+                add(START_WITH_VDISPLAY_ID, R.string.applist_menu_start_with_vdd)
             }
         }
 
@@ -1689,6 +1755,22 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
 
             START_WITH_LAST_SETTINGS_ID -> {
                 startStreamWithLastSettingsIfEnabled(app)
+                return true
+            }
+
+            START_WITH_VDISPLAY_ID, START_WITH_PRIMARY_DISPLAY_ID -> {
+                val withVDisplay = itemId == START_WITH_VDISPLAY_ID
+                val hasOtherRunning = (computer?.hasRunningApp() == true || lastRunningAppId != 0) &&
+                    !(computer?.isAppRunning(app.app) == true || (lastRunningAppId != 0 && lastRunningAppId == app.app.appId))
+                if (hasOtherRunning) {
+                    UiHelper.displayQuitConfirmationDialog(
+                        this,
+                        { startStreamWithLastSettingsIfEnabled(app, virtualDisplayOverride = withVDisplay) },
+                        null
+                    )
+                } else {
+                    startStreamWithLastSettingsIfEnabled(app, virtualDisplayOverride = withVDisplay)
+                }
                 return true
             }
 
@@ -1781,13 +1863,13 @@ class AppView : ThemedComponentActivity(), AdapterFragmentCallbacks {
                 val existingApp = appGridAdapter?.getItem(i) as AppObject
 
                 // There can only be one or zero apps running.
-                if (existingApp.isRunning &&
-                        existingApp.app.appId == details.runningGameId) {
+                val appIsRunning = details.isAppRunning(existingApp.app)
+                if (existingApp.isRunning && appIsRunning) {
                     // This app was running and still is, so we're done now
                     // 但仍需要确保箭头可见
                     refreshTitle()
                     return@runOnUiThread
-                } else if (existingApp.app.appId == details.runningGameId) {
+                } else if (appIsRunning) {
                     // This app wasn't running but now is
                     hasRunningApp = true
                     existingApp.isRunning = true

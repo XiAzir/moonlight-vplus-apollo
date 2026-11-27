@@ -160,16 +160,9 @@ object MediaCodecHelper {
 
     private fun isMali(glRenderer: String) = glRenderer.lowercase().contains("mali")
 
-    /** Check for high-end Mali GPUs (G710+) used in Dimensity 8000+ SoCs */
-    private fun isHighEndMali(glRenderer: String): Boolean {
-        if (!isMali(glRenderer)) return false
-        val matcher = Pattern.compile("mali[- ]?g(\\d+)", Pattern.CASE_INSENSITIVE).matcher(glRenderer)
-        if (matcher.find()) {
-            val modelNumber = matcher.group(1)?.toIntOrNull() ?: return false
-            return modelNumber >= 710
-        }
-        return false
-    }
+    /** Check for high-end Mali/Immortalis GPUs (G710+ / Immortalis-G715+) used in Dimensity 8000/9000+ SoCs */
+    private fun isHighEndMali(glRenderer: String): Boolean =
+        MtkLowLatencyPolicy.isHighEndArmGpu(glRenderer)
 
     private fun getAdrenoVersionString(glRenderer: String): String? {
         val lower = glRenderer.lowercase().trim()
@@ -407,74 +400,43 @@ object MediaCodecHelper {
     private fun applyMtkVendorParams(
         videoFormat: MediaFormat,
         tryNumber: Int,
-        allowMaxOperatingRate: Boolean
-    ) {
-        // Tiered MTK low-latency profile (inspired by derflacco/Artemide):
-        //   tier 0 = stable baseline (with optional max operating-rate override)
-        //   tier 1+ = progressive fallback: shrink queues / drop preload
-        // Higher tiers are only reached if a previous attempt failed to start.
-
-        // Core performance params (unchanged across tiers)
-        videoFormat.setInteger("vendor.mtk.vdec.cpu.boost.mode", 1)
-        videoFormat.setInteger("vendor.mtk.vdec.cpu.boost.mode.value", 2)
-        videoFormat.setInteger("vendor.mtk.ext.dolby.vision.cpu-boost", 1)
-        videoFormat.setInteger("vendor.mtk.vdec.dvfs.mode", 1)
-        videoFormat.setInteger("vendor.mtk.vdec.dvfs.level", 1)
-
-        videoFormat.setInteger("vendor.mtk.vdec.bq.guard.interval.time.value", 2)
-        videoFormat.setInteger("vendor.mtk.vdec.buffer.fetch.timeout.ms.value", 2)
-        videoFormat.setInteger("vendor.mtk.vdec.vsync.adjust.enable", 0)
-
-        // Queue depth and timeout tuning (tiered)
-        // tier 0: depth=3 (your existing safe value)
-        // tier 1: depth=2  -> -1 frame of internal queueing
-        // tier 2+: depth=1 -> minimum, only as last resort
-        val qDepth = when {
-            tryNumber >= 2 -> 1
-            tryNumber >= 1 -> 2
-            else -> 3
-        }
-        val fetchTimeoutMs = if (tryNumber >= 1) 2 else 4
-        runCatching {
-            videoFormat.setInteger("vendor.mtk.vdec.buffer.fetch.timeout.ms", fetchTimeoutMs)
-            videoFormat.setInteger("vendor.mtk.vdec.bq.guard.interval.time", fetchTimeoutMs)
-            videoFormat.setInteger("vendor.mtk.vdec.input.max.queue.depth", qDepth)
-            videoFormat.setInteger("vendor.mtk.vdec.output.max.queue.depth", qDepth)
+        allowMaxOperatingRate: Boolean,
+        mtkUltraLowLatencyMode: Boolean,
+        mtkVendorUllFlag: Boolean,
+        mimeType: String?,
+    ): Boolean {
+        val plan = MtkLowLatencyPolicy.resolvePlan(
+            tryNumber = tryNumber,
+            artemideModeEnabled = mtkUltraLowLatencyMode,
+            enableVendorUll = mtkVendorUllFlag,
+            allowMaxOperatingRate = allowMaxOperatingRate,
+            isDolbyVision = mimeType == "video/dolby-vision",
+        )
+        if (!plan.hasOptions) {
+            return false
         }
 
-        // Low-latency pipeline
-        // preload: tier 0 keeps 1 (smoother first frame); tier 1+ drops to 0
-        runCatching {
-            videoFormat.setInteger("vendor.mtk.vdec.low-latency.mode", 1)
-            videoFormat.setInteger("vendor.mtk.vdec.ultra-low-latency", 0) // Off for stability
-            videoFormat.setInteger("vendor.mtk.vdec.disable-idle", 1)
-            videoFormat.setInteger(
-                "vendor.mtk.vdec.preload.frame.count",
-                if (tryNumber >= 1) 0 else 1
-            )
+        for ((key, value) in plan.integerOptions) {
+            runCatching {
+                videoFormat.setInteger(key, value)
+            }
         }
 
-        // Decode behavior (unchanged across tiers)
-        runCatching {
-            videoFormat.setInteger("vendor.mtk.vdec.realtime.priority", 1)
-            videoFormat.setInteger("vendor.mtk.vdec.no-reorder", 1)
-            videoFormat.setInteger("vendor.mtk.vdec.decode-immediately", 1)
-            videoFormat.setInteger("vendor.mtk.vdec.force-max-freq", 1)
+        if (plan.setRealtimePriority && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0)
+            }
         }
 
-        // Optional Android low-latency hint: ask the decoder to run at max clock.
-        // Some MTK devices (including newer Dimensity parts) benefit from this,
-        // but others regress badly. For example, Hisense U7Q / c2.mtk.hevc.decoder
-        // accepts the value but then misses SurfaceFlinger deadlines and accumulates
-        // seconds of display latency. Keep it disabled by default and expose it
-        // behind a user toggle.
-        if (allowMaxOperatingRate) {
+        if (plan.setOperatingRateMax) {
             runCatching {
                 videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
             }
-        } else if (tryNumber == 0) {
+        } else if (tryNumber == 0 && !mtkUltraLowLatencyMode) {
             LimeLog.info("Skipping MTK max operating rate override (disabled in settings)")
         }
+
+        return true
     }
 
     private fun applyKirinVendorParams(videoFormat: MediaFormat) {
@@ -547,6 +509,29 @@ object MediaCodecHelper {
         mimeType: String?,
         hevcLowLatencyMode: Int,
         hdr10PlusModeSelected: Boolean,
+    ): Boolean = setDecoderLowLatencyOptions(
+        videoFormat,
+        decoderInfo,
+        tryNumber,
+        allowMtkMaxOperatingRate,
+        mimeType,
+        hevcLowLatencyMode,
+        hdr10PlusModeSelected,
+        mtkUltraLowLatencyMode = false,
+        mtkVendorUllFlag = false,
+    )
+
+    @JvmStatic
+    fun setDecoderLowLatencyOptions(
+        videoFormat: MediaFormat,
+        decoderInfo: MediaCodecInfo,
+        tryNumber: Int,
+        allowMtkMaxOperatingRate: Boolean,
+        mimeType: String?,
+        hevcLowLatencyMode: Int,
+        hdr10PlusModeSelected: Boolean,
+        mtkUltraLowLatencyMode: Boolean,
+        mtkVendorUllFlag: Boolean,
     ): Boolean {
         if (HevcLowLatencyPolicy.shouldSkipLowLatencyOptions(mimeType, decoderInfo.name, hevcLowLatencyMode)) {
             // Realtime scheduling is separate from low-latency buffering. If the
@@ -614,8 +599,17 @@ object MediaCodecHelper {
                     setNewOption = true
                 }
                 isMediaTekDecoder(decoderName) -> if (tryNumber < 4) {
-                    applyMtkVendorParams(videoFormat, tryNumber, allowMtkMaxOperatingRate)
-                    setNewOption = true
+                    if (applyMtkVendorParams(
+                            videoFormat,
+                            tryNumber,
+                            allowMtkMaxOperatingRate,
+                            mtkUltraLowLatencyMode,
+                            mtkVendorUllFlag,
+                            mimeType,
+                        )
+                    ) {
+                        setNewOption = true
+                    }
                 }
                 isDecoderInList(kirinDecoderPrefixes, decoderName) -> if (tryNumber < 4) {
                     applyKirinVendorParams(videoFormat)
@@ -637,6 +631,35 @@ object MediaCodecHelper {
         }
 
         return setNewOption
+    }
+
+    /**
+     * Re-asserts Android 11+ framework low-latency parameter after MediaCodec.start()
+     * for MediaTek ROMs that ignore configure-time hints until the codec enters running state.
+     */
+    @JvmStatic
+    fun applyFrameworkLowLatencyPostStart(
+        codec: MediaCodec,
+        decoderName: String?,
+        enabled: Boolean,
+    ) {
+        if (decoderName.isNullOrEmpty()) return
+        if (!MtkLowLatencyPolicy.shouldApplyPostStartLowLatency(
+                sdkInt = Build.VERSION.SDK_INT,
+                enabled = enabled,
+                isMediaTekDecoder = isMediaTekDecoder(decoderName),
+            )
+        ) {
+            return
+        }
+        runCatching {
+            val params = android.os.Bundle()
+            params.putInt("low-latency", 1)
+            codec.setParameters(params)
+            LimeLog.info("Applied post-start low-latency=1 parameter for $decoderName")
+        }.onFailure { e ->
+            LimeLog.warning("Post-start low-latency parameter rejected by $decoderName: ${e.message}")
+        }
     }
 
     // ==================== Decoder Capability Queries ====================

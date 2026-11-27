@@ -1,9 +1,5 @@
 name: Android USB/IP backend
 on:
-  push:
-    paths: ['usbip-backend/**', 'usbip-diagnostics/**', '.github/workflows/usbip-backend.yml']
-  pull_request:
-    paths: ['usbip-backend/**', 'usbip-diagnostics/**', '.github/workflows/usbip-backend.yml']
   workflow_dispatch:
 permissions:
   contents: read

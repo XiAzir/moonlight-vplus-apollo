@@ -15,6 +15,8 @@ class NvApp {
     var initialized: Boolean = false
         private set
     var hdrSupported: Boolean = false
+    var appUUID: String? = null
+    var appIndex: Int = 0
 
     var cmdList: JsonArray? = null
 
@@ -60,6 +62,7 @@ class NvApp {
             append("Name: ").append(appName).append("\n")
             append("HDR Supported: ").append(if (hdrSupported) "Yes" else "Unknown").append("\n")
             append("ID: ").append(appId).append("\n")
+            if (!appUUID.isNullOrEmpty()) append("UUID: ").append(appUUID).append("\n")
             if (cmdList != null) append("Super CMDs: ").append(cmdList.toString()).append("\n")
         }
     }
@@ -70,5 +73,6 @@ class NvApp {
         // https://github.com/AlkaidLab/foundation-sunshine/pull/628
         const val DESKTOP_APP_ID = Int.MAX_VALUE
         const val DESKTOP_APP_NAME = "Desktop"
+        const val REMOTE_INPUT_UUID = "8CB5C136-DA67-4F99-B4A1-F9CD35005CF4"
     }
 }

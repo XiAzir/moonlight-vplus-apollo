@@ -270,6 +270,23 @@
             android:text="@string/suffix_seekbar_output_buffer_queue_limit"
             android:title="@string/title_seekbar_output_buffer_queue_limit" />
         <CheckBoxPreference
+            android:key="checkbox_mtk_ultra_low_latency_mode"
+            android:title="@string/title_mtk_ultra_low_latency_mode"
+            android:summary="@string/summary_mtk_ultra_low_latency_mode"
+            android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="checkbox_mtk_vendor_ull_flag"
+            android:title="@string/title_mtk_vendor_ull_flag"
+            android:summary="@string/summary_mtk_vendor_ull_flag"
+            android:dependency="checkbox_mtk_ultra_low_latency_mode"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="checkbox_mtk_async_pipeline_boost"
+            android:title="@string/title_mtk_async_pipeline_boost"
+            android:summary="@string/summary_mtk_async_pipeline_boost"
+            android:dependency="checkbox_mtk_ultra_low_latency_mode"
+            android:defaultValue="true" />
+        <CheckBoxPreference
             android:key="checkbox_force_mtk_max_operating_rate"
             android:title="@string/title_force_mtk_max_operating_rate"
             android:summary="@string/summary_force_mtk_max_operating_rate"
@@ -1092,9 +1109,32 @@
             android:summary="@string/summary_background_audio"
             android:defaultValue="false" />
         <CheckBoxPreference
+            android:key="checkbox_apollo_use_virtual_display"
+            android:title="@string/title_checkbox_apollo_use_virtual_display"
+            android:summary="@string/summary_checkbox_apollo_use_virtual_display"
+            android:defaultValue="false" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_apollo_scale_factor"
+            android:title="@string/title_seekbar_apollo_scale_factor"
+            android:summary="@string/summary_seekbar_apollo_scale_factor"
+            android:dialogMessage="@string/summary_seekbar_apollo_scale_factor"
+            seekbar:min="20"
+            android:max="200"
+            seekbar:step="5"
+            seekbar:keyStep="5"
+            seekbar:divisor="1"
+            android:defaultValue="100"
+            android:text="%" />
+        <CheckBoxPreference
             android:key="checkbox_clipboard_sync_text"
             android:title="@string/title_checkbox_clipboard_sync_text"
             android:summary="@string/summary_checkbox_clipboard_sync_text"
+            android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="checkbox_clipboard_hide_sensitive"
+            android:title="@string/title_checkbox_clipboard_hide_sensitive"
+            android:summary="@string/summary_checkbox_clipboard_hide_sensitive"
+            android:dependency="checkbox_clipboard_sync_text"
             android:defaultValue="false" />
         <CheckBoxPreference
             android:key="checkbox_clipboard_sync_image"

@@ -482,6 +482,13 @@ class NvHTTP(
         details.vddCapabilityVersion = parseVddCapabilityVersion(
             getXmlString(serverInfo, "VddCapabilityVersion", false)
         )
+        details.permission = getXmlString(serverInfo, "Permission", false)?.toIntOrNull() ?: -1
+        details.vDisplaySupported = getServerSupportsVDisplay(serverInfo)
+        if (details.vDisplaySupported) {
+            details.vDisplayDriverReady = getServerVDisplayDriverReady(serverInfo)
+        }
+        details.serverCommands = getServerCmds(serverInfo)
+        details.runningGameUUID = getCurrentGameUUID(serverInfo)
 
         try {
             details.sunshineVersion = getSunshineVersion(serverInfo)
@@ -511,9 +518,14 @@ class NvHTTP(
         }
     }
 
+    private fun effectiveDeviceName(): String {
+        val normalized = clientName?.trim().orEmpty().replace(Regex("\\s+"), "")
+        return normalized.ifEmpty { "roth" }
+    }
+
     private fun getCompleteUrl(baseUrl: HttpUrl, path: String, query: String?, displayName: String? = null): HttpUrl {
         return baseUrl.newBuilder()
-            .addPathSegment(path)
+            .addPathSegments(path)
             .query(query)
             .apply {
                 displayName?.takeIf { it.isNotEmpty() }?.let {
@@ -648,6 +660,26 @@ class NvHTTP(
         }
     }
 
+    @Throws(IOException::class, XmlPullParserException::class)
+    fun getCurrentGameUUID(serverInfo: String): String? {
+        return getXmlString(serverInfo, "currentgameuuid", false)?.takeIf { it.isNotEmpty() }
+    }
+
+    @Throws(IOException::class, XmlPullParserException::class)
+    fun getServerSupportsVDisplay(serverInfo: String): Boolean {
+        return getXmlString(serverInfo, "VirtualDisplayCapable", false) == "true"
+    }
+
+    @Throws(IOException::class, XmlPullParserException::class)
+    fun getServerVDisplayDriverReady(serverInfo: String): Boolean {
+        return getXmlString(serverInfo, "VirtualDisplayDriverReady", false) == "true"
+    }
+
+    @Throws(IOException::class, XmlPullParserException::class)
+    fun getServerCmds(serverInfo: String): List<String> {
+        return getXmlArray(serverInfo, "ServerCommand")
+    }
+
     fun getHttpsPort(serverInfo: String): Int {
         return try {
             getXmlString(serverInfo, "HttpsPort", true)!!.toInt()
@@ -713,7 +745,7 @@ class NvHTTP(
     internal fun executePairingCommand(additionalArguments: String, enableReadTimeout: Boolean): String {
         return openHttpConnectionToString(
             if (enableReadTimeout) httpClientLongConnectTimeout else httpClientLongConnectNoReadTimeout,
-            baseUrlHttp, "pair", "devicename=roth&updateState=1&$additionalArguments"
+            baseUrlHttp, "pair", "devicename=${effectiveDeviceName()}&updateState=1&$additionalArguments"
         )
     }
 
@@ -721,7 +753,7 @@ class NvHTTP(
     internal fun executePairingChallenge(): String {
         return openHttpConnectionToString(
             httpClientLongConnectTimeout, getHttpsUrl(true),
-            "pair", "devicename=roth&updateState=1&phrase=pairchallenge"
+            "pair", "devicename=${effectiveDeviceName()}&updateState=1&phrase=pairchallenge"
         )
     }
 
@@ -908,10 +940,25 @@ class NvHTTP(
             }
         }
 
+        val apolloParams = ApolloLaunchParams.resolve(
+            isApolloHost = context.isApolloHost,
+            negotiatedWidth = context.negotiatedWidth,
+            negotiatedHeight = context.negotiatedHeight,
+            reqWidth = streamConfig.reqWidth,
+            reqHeight = streamConfig.reqHeight,
+            resolutionScale = streamConfig.resolutionScale,
+            apolloScaleFactor = streamConfig.apolloScaleFactor,
+            appUuid = streamConfig.app.appUUID,
+            explicitVirtualDisplay = streamConfig.getVirtualDisplay(),
+            useVdd = streamConfig.getUseVdd(),
+        )
+
         var queryParams = "appid=$appId" +
-            "&mode=${streamConfig.reqWidth}x${streamConfig.reqHeight}x$fps" +
+            (if (apolloParams.appUuid == null) "" else "&appuuid=${apolloParams.appUuid}") +
+            "&mode=${apolloParams.modeWidth}x${apolloParams.modeHeight}x$fps" +
             "&additionalStates=1&sops=${if (enableSops) 1 else 0}" +
             "&resolutionScale=${streamConfig.resolutionScale}" +
+            (if (apolloParams.scaleFactor == null) "" else "&scaleFactor=${apolloParams.scaleFactor}") +
             "&rikey=${bytesToHex(context.riKey.encoded)}" +
             "&rikeyid=${context.riKeyId}" +
             (if (!enableHdr) "" else "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
@@ -924,6 +971,9 @@ class NvHTTP(
 
         streamConfig.getUseVdd()?.let { useVdd ->
             queryParams += "&useVdd=${if (useVdd) 1 else 0}"
+        }
+        apolloParams.virtualDisplay?.let { vDisplay ->
+            queryParams += "&virtualDisplay=${if (vDisplay) 1 else 0}"
         }
         // Sunshine extension: touch-keyboard auto-invoke intent. Explicitly
         // sending 0 lets the client override a host-side per-client opt-in.
@@ -965,7 +1015,8 @@ class NvHTTP(
             return false
         }
 
-        if (getCurrentGame(getServerInfo(true)) != 0) {
+        val latestInfo = getServerInfo(true)
+        if (getCurrentGame(latestInfo) != 0 || !getCurrentGameUUID(latestInfo).isNullOrEmpty()) {
             throw HostHttpResponseException(599, "")
         }
 
@@ -1262,6 +1313,47 @@ class NvHTTP(
             }
     }
 
+    // ---------------------------------------------------------------------------
+    // Apollo 双向文本剪贴板通道 (Apollo /actions/clipboard?type=text)
+    // ---------------------------------------------------------------------------
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun getApolloClipboard(): String {
+        val url = getCompleteUrl(getHttpsUrl(true), "actions/clipboard", "type=text")
+        val request = Request.Builder().url(url).get().build()
+        executeRequest(clipboardBlobClient(), request).use { response ->
+            val body = response.body
+            if (response.isSuccessful) {
+                return body.string()
+            }
+            body.close()
+            if (response.code == 404) {
+                throw FileNotFoundException(url.toString())
+            }
+            throw HostHttpResponseException(response.code, response.message)
+        }
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    fun sendApolloClipboard(content: String): Boolean {
+        val url = getCompleteUrl(getHttpsUrl(true), "actions/clipboard", "type=text")
+        val reqBody = content.toRequestBody("text/plain; charset=utf-8".toMediaTypeOrNull())
+        val request = Request.Builder().url(url).post(reqBody).build()
+        executeRequest(clipboardBlobClient(), request).use { response ->
+            val body = response.body
+            if (response.isSuccessful) {
+                // Apollo returns an empty 200 body on success; non-Apollo Sunshine may
+                // return an XML 404 payload wrapped in HTTP 200.
+                return body.string().isEmpty()
+            }
+            body.close()
+            if (response.code == 404) {
+                throw FileNotFoundException(url.toString())
+            }
+            throw HostHttpResponseException(response.code, response.message)
+        }
+    }
+
     /**
      * OkHttp client tuned for clipboard blob transfers: same mTLS pipeline as
      * the regular long-timeout client but with a finite read timeout so a
@@ -1370,6 +1462,40 @@ class NvHTTP(
             }
 
             return null
+        }
+
+        @Throws(XmlPullParserException::class, IOException::class)
+        fun getXmlArray(str: String, tagname: String): List<String> {
+            val factory = XmlPullParserFactory.newInstance()
+            factory.isNamespaceAware = true
+            val xpp = factory.newPullParser()
+            xpp.setInput(StringReader(str))
+
+            val results = ArrayList<String>()
+            val currentTag = Stack<String>()
+            var eventType = xpp.eventType
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                when (eventType) {
+                    XmlPullParser.START_TAG -> {
+                        if (xpp.name == "root") {
+                            verifyResponseStatus(xpp)
+                        }
+                        currentTag.push(xpp.name)
+                    }
+                    XmlPullParser.END_TAG -> {
+                        if (currentTag.isNotEmpty()) {
+                            currentTag.pop()
+                        }
+                    }
+                    XmlPullParser.TEXT -> {
+                        if (currentTag.isNotEmpty() && currentTag.peek() == tagname) {
+                            results.add(xpp.text)
+                        }
+                    }
+                }
+                eventType = xpp.next()
+            }
+            return results
         }
 
         @Throws(XmlPullParserException::class, IOException::class)
@@ -1516,6 +1642,8 @@ class NvHTTP(
                         when (currentTag.peek()) {
                             "AppTitle" -> app.appName = xpp.text
                             "ID" -> app.setAppId(xpp.text)
+                            "UUID" -> app.appUUID = xpp.text
+                            "IDX" -> app.appIndex = xpp.text.toIntOrNull() ?: 0
                             "IsHdrSupported" -> app.hdrSupported = (xpp.text == "1")
                             "SuperCmds" -> {
                                 val cmdListStr = xpp.text

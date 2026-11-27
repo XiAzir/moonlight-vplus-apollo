@@ -246,6 +246,8 @@ class MediaCodecDecoderRenderer(
     private var outputFormat: MediaFormat? = null
     private val stableOutputFormatTracker = StableOutputFormatTracker()
     private var configuredFormat: MediaFormat? = null
+    @Volatile
+    private var activeDecoderName: String? = null
     private val decoderConfigurationLock = Any()
     private val decoderConfigurationTracker = DecoderConfigurationTracker()
     @Volatile
@@ -874,7 +876,7 @@ class MediaCodecDecoderRenderer(
         // 重新创建异步回调线程（如果需要）
         if (asyncModeEnabled && codecCallbackThread == null) {
             availableInputBuffers = ArrayBlockingQueue(ASYNC_INPUT_BUFFER_QUEUE_CAPACITY)
-            codecCallbackThread = HandlerThread("Video - Codec", Process.THREAD_PRIORITY_DISPLAY)
+            codecCallbackThread = HandlerThread("Video - Codec", resolveAsyncCallbackThreadPriority())
             codecCallbackThread!!.start()
             codecCallbackHandler = Handler(codecCallbackThread!!.looper)
             LimeLog.info("MediaCodec async mode re-enabled after resume")
@@ -1183,6 +1185,11 @@ class MediaCodecDecoderRenderer(
 
         // Start the decoder
         videoDecoder!!.start()
+        MediaCodecHelper.applyFrameworkLowLatencyPostStart(
+            videoDecoder!!,
+            activeDecoderName,
+            prefs.mtkUltraLowLatencyMode,
+        )
         hdr10PlusOutputObserver.onCodecStarted()
         if (framegenOutputSwitchPending && framegenOutputSwitchReady.get()) {
             requestFramegenOutputSurfaceSwitch("decoder started after framegen prewarm")
@@ -1198,6 +1205,7 @@ class MediaCodecDecoderRenderer(
         dolbyVisionRoutingActive = false
         try {
             videoDecoder = MediaCodec.createByCodecName(selectedDecoderInfo.name)
+            activeDecoderName = selectedDecoderInfo.name
 
             // Async callback must be set before configure()
             setupAsyncCallback()
@@ -1316,6 +1324,8 @@ class MediaCodecDecoderRenderer(
                         mimeType,
                         prefs.hevcLowLatencyMode,
                         hdr10PlusModeSelected = false,
+                        mtkUltraLowLatencyMode = prefs.mtkUltraLowLatencyMode,
+                        mtkVendorUllFlag = prefs.mtkVendorUllFlag,
                     )
 
                     val isLastTry = !newFormat || tryNumber >= MAX_DECODER_CONFIGURATION_TRIES - 1
@@ -1484,6 +1494,8 @@ class MediaCodecDecoderRenderer(
                             mimeType,
                             prefs.hevcLowLatencyMode,
                             hdr10PlusModeSelected = HdrModePolicy.isHdr10PlusMode(prefs.hdrMode),
+                            mtkUltraLowLatencyMode = prefs.mtkUltraLowLatencyMode,
+                            mtkVendorUllFlag = prefs.mtkVendorUllFlag,
                         )
 
                         val isLastProfile = profileIndex == profileCandidates.lastIndex
@@ -1595,7 +1607,7 @@ class MediaCodecDecoderRenderer(
         this.asyncModeEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         if (asyncModeEnabled) {
             availableInputBuffers = ArrayBlockingQueue(ASYNC_INPUT_BUFFER_QUEUE_CAPACITY)
-            codecCallbackThread = HandlerThread("Video - Codec", Process.THREAD_PRIORITY_DISPLAY)
+            codecCallbackThread = HandlerThread("Video - Codec", resolveAsyncCallbackThreadPriority())
             codecCallbackThread!!.start()
             codecCallbackHandler = Handler(codecCallbackThread!!.looper)
             LimeLog.info("MediaCodec async mode enabled")
@@ -1978,6 +1990,7 @@ class MediaCodecDecoderRenderer(
 
             override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: BufferInfo) {
                 if (stopping) return
+                val callbackStartNs = System.nanoTime()
 
                 recordResolutionOutput(codec, index, info.presentationTimeUs)
 
@@ -2002,6 +2015,15 @@ class MediaCodecDecoderRenderer(
                 }
 
                 deliverDecodedFrame(index, hostPtsUs)
+
+                if (prefs.mtkUltraLowLatencyMode && prefs.mtkAsyncPipelineBoost) {
+                    val workDurationNs = if (delta in 1 until 1000) {
+                        delta * 1_000_000L
+                    } else {
+                        (System.nanoTime() - callbackStartNs).coerceAtLeast(100_000L)
+                    }
+                    perfBoostManager.reportActualWorkDuration(workDurationNs)
+                }
 
                 doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD)
             }
@@ -2201,11 +2223,55 @@ class MediaCodecDecoderRenderer(
         return true
     }
 
+    private fun resolveAsyncCallbackThreadPriority(): Int {
+        return if (prefs.mtkUltraLowLatencyMode &&
+            prefs.mtkAsyncPipelineBoost &&
+            prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY
+        ) {
+            Process.THREAD_PRIORITY_URGENT_DISPLAY
+        } else {
+            Process.THREAD_PRIORITY_DISPLAY
+        }
+    }
+
+    private fun tryPrefetchNextInputBuffer(): Boolean {
+        if (nextInputBuffer != null) {
+            return true
+        }
+        val decoder = videoDecoder ?: return false
+        val codecRecovered: Boolean
+        try {
+            if (nextInputBufferIndex < 0) {
+                val index = availableInputBuffers?.poll() ?: return true
+                nextInputBufferIndex = index
+            }
+            if (nextInputBufferIndex >= 0) {
+                nextInputBuffer = decoder.getInputBuffer(nextInputBufferIndex)
+                if (nextInputBuffer == null) {
+                    nextInputBufferIndex = -1
+                }
+            }
+        } catch (e: IllegalStateException) {
+            handleDecoderException(e)
+            return false
+        } finally {
+            codecRecovered = doCodecRecoveryIfRequired(CR_FLAG_INPUT_THREAD)
+        }
+        return !codecRecovered && !stopping
+    }
+
     override fun start() {
         if (pyrowaveDecoderActive) {
             return
         }
         startRendererThread()
+        if (asyncModeEnabled && prefs.mtkUltraLowLatencyMode && prefs.mtkAsyncPipelineBoost) {
+            codecCallbackHandler?.post {
+                if (!stopping) {
+                    perfBoostManager.createHintSession(refreshRate)
+                }
+            }
+        }
         framePacingController.start(videoDecoder!!, refreshRate)
 
         // Start thermal monitoring to warn about throttling
@@ -2571,6 +2637,11 @@ class MediaCodecDecoderRenderer(
         // We must propagate the return value here in order to properly handle
         // codec recovery happening in fetchNextInputBuffer(). If we don't, we'll
         // never get an IDR frame to complete the recovery process.
+        // In MTK async low-latency boost mode, prefetch non-blockingly so the direct-submit
+        // network thread never stalls waiting for the next input buffer between frames.
+        if (asyncModeEnabled && prefs.mtkUltraLowLatencyMode && prefs.mtkAsyncPipelineBoost) {
+            return tryPrefetchNextInputBuffer()
+        }
         return fetchNextInputBuffer()
     }
 

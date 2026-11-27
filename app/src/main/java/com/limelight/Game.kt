@@ -204,6 +204,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     // Sunshine clipboard sync — null until pref toggles enable it.
     private var clipboardSyncManager: ClipboardSyncManager? = null
+    private var intentApolloServerCommands: List<String> = emptyList()
 
     var displayedFailureDialog = false
     val connected: Boolean
@@ -563,6 +564,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         val cmdList = intent.getStringExtra(EXTRA_APP_CMD)
 
         app = NvApp(appName ?: "app", appId, appSupportsHdr)
+        app.appUUID = intent.getStringExtra(EXTRA_APP_UUID)
+        intentApolloServerCommands = intent.getStringArrayListExtra(EXTRA_SERVER_COMMANDS) ?: emptyList()
         if (cmdList != null) {
             app.setCmdList(cmdList)
         }
@@ -870,6 +873,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         } else {
             null
         }
+        val apolloVirtualDisplay = if (intent.hasExtra(EXTRA_VDISPLAY)) {
+            intent.getBooleanExtra(EXTRA_VDISPLAY, false)
+        } else if (prefConfig.apolloUseVirtualDisplay) {
+            true
+        } else {
+            null
+        }
         val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME)
         val forceResumeCurrentSession = intent.getBooleanExtra(EXTRA_FORCE_RESUME_CURRENT_SESSION, false)
         val serverCert = parseServerCert()
@@ -882,7 +892,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             }
         }
         val streamConfigResult = buildStreamConfiguration(
-            host, port, httpsPort, uniqueId, pairName, pcUseVdd, serverCert, displayName
+            host, port, httpsPort, uniqueId, pairName, pcUseVdd, serverCert, displayName, apolloVirtualDisplay
         )
         val config = streamConfigResult.config
 
@@ -973,7 +983,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         host: String?, port: Int, httpsPort: Int,
         uniqueId: String?, pairName: String?,
         pcUseVdd: Boolean?, serverCert: X509Certificate?,
-        displayName: String?
+        displayName: String?,
+        apolloVirtualDisplay: Boolean? = null
     ): StreamConfigResult {
         val glPrefs = GlPreferences.readPreferences(this)
         val forcePyrowave =
@@ -1396,6 +1407,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             }
             .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
             .setUseVdd(pcUseVdd)
+            .setVirtualDisplay(apolloVirtualDisplay)
+            .setApolloScaleFactor(prefConfig.apolloScaleFactor)
             .setTouchKeyboard(prefConfig.touchKeyboardAutoInvoke)
             .setEnableMic(prefConfig.enableMic)
             .setControlOnly(prefConfig.controlOnly)
@@ -1875,6 +1888,8 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             // the app holds input focus; clips copied in another app while
             // Game was paused are silently dropped. Re-poll on focus regain.
             clipboardSyncManager?.onFocusGained()
+        } else if (activeGameMenu?.isShowing() != true) {
+            clipboardSyncManager?.onFocusLost()
         }
     }
 
@@ -2732,6 +2747,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         val wantText = prefConfig.enableClipboardSyncText
         val wantImage = prefConfig.enableClipboardSyncImage
         if (!wantText && !wantImage) return
+        val isApollo = conn?.isApolloHost() == true
         val mgr = ClipboardSyncManager(
             context = applicationContext,
             syncText = wantText,
@@ -2741,10 +2757,22 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             // disconnects without us caching a stale instance. conn is set
             // before connectionStarted fires, so this is safe at construction.
             nvHttpProvider = { conn?.createNvHttp() },
+            transport = if (isApollo) {
+                ClipboardSyncManager.Transport.APOLLO_HTTP
+            } else {
+                ClipboardSyncManager.Transport.SUNSHINE_ENET
+            },
+            apolloPermission = conn?.getApolloPermission() ?: -1,
+            hideSensitiveContent = prefConfig.hideClipboardContent,
         )
         runCatching { mgr.start() }
             .onFailure { LimeLog.warning("Clipboard sync start failed: ${it.message}") }
-            .onSuccess { clipboardSyncManager = mgr }
+            .onSuccess {
+                clipboardSyncManager = mgr
+                if (isApollo && wantText) {
+                    mgr.onFocusGained()
+                }
+            }
     }
 
     /** 启动智能码率（如设置已开启）。在连接建立后调用。*/
@@ -3968,7 +3996,88 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         }
     }
 
+    fun getEffectiveApolloServerCommands(): List<String> {
+        val live = conn?.getApolloServerCommands()
+        return if (!live.isNullOrEmpty()) live else intentApolloServerCommands
+    }
+
+    fun uploadApolloClipboardManually() {
+        val mgr = clipboardSyncManager
+        if (mgr != null) {
+            mgr.pushApolloClipboardNow { ok ->
+                Toast.makeText(
+                    this,
+                    getString(if (ok) R.string.toast_apollo_clipboard_upload_ok else R.string.toast_apollo_clipboard_upload_fail),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+        val cb = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val clip = cb?.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        } else {
+            ""
+        }
+        if (text.isEmpty()) {
+            Toast.makeText(this, getString(R.string.toast_apollo_clipboard_upload_fail), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val activeConn = conn ?: return
+        Thread({
+            val ok = runCatching { activeConn.createNvHttp().sendApolloClipboard(text) }.getOrDefault(false)
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    getString(if (ok) R.string.toast_apollo_clipboard_upload_ok else R.string.toast_apollo_clipboard_upload_fail),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }, "ApolloManualClipPush").apply { isDaemon = true }.start()
+    }
+
+    fun fetchApolloClipboardManually() {
+        val mgr = clipboardSyncManager
+        if (mgr != null) {
+            mgr.pullApolloClipboardNow { success, hasText ->
+                val resId = when {
+                    !success -> R.string.toast_apollo_clipboard_fetch_fail
+                    !hasText -> R.string.toast_apollo_clipboard_fetch_empty
+                    else -> R.string.toast_apollo_clipboard_fetch_ok
+                }
+                Toast.makeText(this, getString(resId), Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val activeConn = conn ?: return
+        Thread({
+            val result = runCatching { activeConn.createNvHttp().getApolloClipboard() }
+            runOnUiThread {
+                if (result.isFailure) {
+                    Toast.makeText(this, getString(R.string.toast_apollo_clipboard_fetch_fail), Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val text = result.getOrDefault("")
+                if (text.isEmpty()) {
+                    Toast.makeText(this, getString(R.string.toast_apollo_clipboard_fetch_empty), Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val cb = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val clip = android.content.ClipData.newPlainText("Apollo", text)
+                if (prefConfig.hideClipboardContent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    clip.description.extras = android.os.PersistableBundle().apply {
+                        putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+                cb?.setPrimaryClip(clip)
+                Toast.makeText(this, getString(R.string.toast_apollo_clipboard_fetch_ok), Toast.LENGTH_SHORT).show()
+            }
+        }, "ApolloManualClipPull").apply { isDaemon = true }.start()
+    }
+
     fun disconnect() {
+        clipboardSyncManager?.pullBeforeDisconnect()
         performanceOverlayManager?.cancelPendingTasks()
         finish()
     }
@@ -4214,6 +4323,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         val EXTRA_DISPLAY_NAME = "DisplayName"
         val EXTRA_SCREEN_COMBINATION_MODE = "Screen combination mode"
         val EXTRA_FORCE_RESUME_CURRENT_SESSION = "ForceResumeCurrentSession"
+        val EXTRA_VDISPLAY = "VirtualDisplay"
+        val EXTRA_APP_UUID = "AppUUID"
+        val EXTRA_SERVER_COMMANDS = "ServerCommands"
 
         private const val KEEP_ALIVE_NOTIFICATION_ID = 1001
 
