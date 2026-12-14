@@ -14,6 +14,14 @@ class ExternalMouseModeTest {
     }
 
     @Test
+    fun lockOnlyAppliesToSupportedExternalDesktopMode() {
+        assertEquals(ExternalMouseMode.ABSOLUTE_CAPTURE, ExternalMouseMode.resolve(true, true, true, true))
+        assertEquals(ExternalMouseMode.RELATIVE_CAPTURE, ExternalMouseMode.resolve(true, true, false, true))
+        assertEquals(ExternalMouseMode.SYSTEM_POINTER, ExternalMouseMode.resolve(true, false, true, true))
+        assertEquals(ExternalMouseMode.OTHER_PRESET, ExternalMouseMode.resolve(false, true, true, true))
+    }
+
+    @Test
     fun devicesWithoutTheSwitchKeepTheirExistingSystemPointer() {
         for (desktop in listOf(true, false)) {
             assertEquals(ExternalMouseMode.SYSTEM_POINTER, ExternalMouseMode.resolve(true, false, desktop))

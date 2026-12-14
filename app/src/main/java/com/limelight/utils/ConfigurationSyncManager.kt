@@ -3300,6 +3300,7 @@ class ConfigurationSyncManager(private val context: Context) {
             "checkbox_adaptive_bitrate",
             "auto_adjust_bitrate",
             "checkbox_absolute_mouse_mode",
+            "checkbox_lock_desktop_pointer",
             "list_mouse_axis_correction",
             "checkbox_audio_vibration",
             "checkbox_background_audio",

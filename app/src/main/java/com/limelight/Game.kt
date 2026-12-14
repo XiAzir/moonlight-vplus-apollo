@@ -1459,22 +1459,15 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
 
     internal fun refreshInputPreferencesForReconnect() {
         val latest = PreferenceConfiguration.readPreferences(this, currentTargetDisplay)
-        refreshDesktopMouseMode(
-            latest.absoluteMouseMode,
-            connectionRetained = false,
-            externalMouseSelected = latest.enableNativeMousePointer
-        )
+        refreshDesktopMouseMode(latest, connectionRetained = false)
         prefConfig.refreshControllerMotionPreferencesFrom(latest)
     }
 
-    private fun refreshDesktopMouseMode(
-        enabled: Boolean,
-        connectionRetained: Boolean,
-        externalMouseSelected: Boolean = prefConfig.enableNativeMousePointer
-    ) {
+    private fun refreshDesktopMouseMode(latest: PreferenceConfiguration, connectionRetained: Boolean) {
         val previousMode = prefConfig.externalMouseMode
-        prefConfig.enableNativeMousePointer = externalMouseSelected
-        prefConfig.absoluteMouseMode = enabled
+        prefConfig.enableNativeMousePointer = latest.enableNativeMousePointer
+        prefConfig.absoluteMouseMode = latest.absoluteMouseMode
+        prefConfig.lockDesktopPointer = latest.lockDesktopPointer
         if (prefConfig.externalMouseMode == previousMode) return
 
         cursorVisible = prefConfig.usesSystemMousePointer
@@ -1553,11 +1546,7 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         // Extreme Resume can keep the connection alive and skip prepareConnection().
         if (connected) {
             val latest = PreferenceConfiguration.readPreferences(this, currentTargetDisplay)
-            refreshDesktopMouseMode(
-                latest.absoluteMouseMode,
-                connectionRetained = true,
-                externalMouseSelected = latest.enableNativeMousePointer
-            )
+            refreshDesktopMouseMode(latest, connectionRetained = true)
         }
         usbForeground = true
         withUsbForwarding { it.startForeground() }
@@ -1877,6 +1866,13 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
             enterPictureInPictureMode(getPictureInPictureParams(false))
         }
         return true
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        if (!hasCapture && ::touchInputHandler.isInitialized) {
+            touchInputHandler.endLockedPointer()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -2401,6 +2397,9 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
     }
 
     fun setInputGrabState(grab: Boolean) {
+        if ((!grab || !prefConfig.usesLockedPointer) && ::touchInputHandler.isInitialized) {
+            touchInputHandler.endLockedPointer()
+        }
         if (!grab && ::touchInputHandler.isInitialized) {
             touchInputHandler.releaseMouseNavigationButtons()
         }
@@ -2561,6 +2560,14 @@ class Game : ThemedComponentActivity(), SurfaceHolder.Callback,
         preferences.edit()
             .putBoolean(PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING, enabled)
             .putBoolean(PreferenceConfiguration.ENABLE_NATIVE_MOUSE_POINTER_PREF_STRING, true)
+            .apply()
+        enableNativeMousePointer(true)
+    }
+
+    fun setDesktopPointerLock(enabled: Boolean) {
+        prefConfig.lockDesktopPointer = enabled
+        defaultPreferences().edit()
+            .putBoolean(PreferenceConfiguration.LOCK_DESKTOP_POINTER, enabled)
             .apply()
         enableNativeMousePointer(true)
     }

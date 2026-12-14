@@ -211,6 +211,7 @@ class CursorServiceManager(
 
     /** Kept for existing lifecycle call sites while the old socket service is removed. */
     fun stopService() {
+        setCapturedMouse(null)
         val wasLocal = localModeActive
         if (connected && wasLocal) {
             MoonBridge.setCursorMode(MoonBridge.LI_CURSOR_MODE_VIDEO)
@@ -235,7 +236,12 @@ class CursorServiceManager(
 
     fun isServiceRunning(): Boolean = localModeActive
 
+    internal fun setCapturedMouse(position: CapturedMousePosition?) {
+        cursorOverlay?.capturedMouse = position
+    }
+
     private fun shouldUseLocalMode(): Boolean {
+        if (prefConfig.usesLockedPointer) return cursorOverlay != null && !externalDisplayActive
         return CursorModePolicy.shouldUseLocalMode(
             nativePointerSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
             nativePointerEnabled = prefConfig.usesSystemMousePointer,
@@ -396,7 +402,7 @@ class CursorServiceManager(
             } catch (e: Exception) {
                 LimeLog.warning("Cursor: failed to apply native pointer: ${e.message}")
             }
-        } else if (shouldRenderOverlay()) {
+        } else if (prefConfig.usesLockedPointer || shouldRenderOverlay()) {
             cursorOverlay?.setCursorBitmap(shape.bitmap, shape.hotspotX, shape.hotspotY)
             cursorOverlay?.setHostCursorVisible(true)
         }

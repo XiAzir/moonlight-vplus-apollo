@@ -77,7 +77,7 @@ internal class MouseNavigationButtons(private val send: (Byte, Boolean) -> Unit)
 
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun allowsAbsoluteMouseFallback(mode: ExternalMouseMode, source: Int, toolType: Int): Boolean {
-    if (mode != ExternalMouseMode.RELATIVE_CAPTURE) return true
+    if (mode != ExternalMouseMode.RELATIVE_CAPTURE && mode != ExternalMouseMode.ABSOLUTE_CAPTURE) return true
     return when (toolType) {
         MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER -> true
         MotionEvent.TOOL_TYPE_MOUSE -> false
@@ -128,6 +128,8 @@ class TouchInputHandler(private val game: Game) {
     // ---- 触控私有状态 ----
     // Mouse-only baseline. Pen packets carry their full button state independently.
     private var lastButtonState = 0
+    private val capturedMouse = CapturedMousePosition()
+    private var lockedPointerActive = false
     private val navigationButtons = MouseNavigationButtons { button, down ->
         if (down) game.conn?.sendMouseButtonDown(button) else game.conn?.sendMouseButtonUp(button)
     }
@@ -186,7 +188,7 @@ class TouchInputHandler(private val game: Game) {
             return true
         }
 
-        if (!BuildConfig.ROOT_BUILD && game.prefConfig.optimizeHardwareTouchpad &&
+        if (!BuildConfig.ROOT_BUILD && !game.prefConfig.usesLockedPointer && game.prefConfig.optimizeHardwareTouchpad &&
             !hasStylusTool &&
             NonRootTouchpadHandler.isHardwareTouchpadEvent(event)) {
             if (game.inputCaptureProvider.isCapturingActive()) {
@@ -390,7 +392,25 @@ class TouchInputHandler(private val game: Game) {
                         correctedDeltaX,
                         correctedDeltaY
                     )
-                    if (deltaX.toInt() != 0 || deltaY.toInt() != 0) {
+                    if (game.prefConfig.usesLockedPointer) {
+                        val stream = game.activeStreamView ?: return true
+                        val width = stream.width
+                        val height = stream.height
+                        if (width <= 0 || height <= 0) return true
+                        val touchpad = eventSource == InputDevice.SOURCE_TOUCHPAD
+                        capturedMouse.move(
+                            if (touchpad) deltaX.toFloat() else correctedDeltaX,
+                            if (touchpad) deltaY.toFloat() else correctedDeltaY,
+                            width, height
+                        )
+                        // Position precedes the first click too, even if the mouse hasn't moved.
+                        lockedPointerActive = true
+                        game.cursorServiceManager.setCapturedMouse(capturedMouse)
+                        game.conn?.sendMousePosition(
+                            capturedMouse.pixelX(width).toShort(), capturedMouse.pixelY(height).toShort(),
+                            width.toShort(), height.toShort()
+                        )
+                    } else if (deltaX.toInt() != 0 || deltaY.toInt() != 0) {
                         if (game.prefConfig.absoluteMouseMode) {
                             val activeStreamView = game.activeStreamView!!
                             game.conn?.sendMouseMoveAsMousePosition(
@@ -1640,6 +1660,18 @@ class TouchInputHandler(private val game: Game) {
 
     fun cancelNonRootTouchpad() {
         nonRootTouchpadHandler.cancelAll(game.conn)
+    }
+
+    fun endLockedPointer() {
+        if (!lockedPointerActive) return
+        lockedPointerActive = false
+        game.cursorServiceManager.setCapturedMouse(null)
+        // Focus loss during a drag may swallow the matching Android button-up.
+        if (lastButtonState and MotionEvent.BUTTON_PRIMARY != 0) game.conn?.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT)
+        if (lastButtonState and MotionEvent.BUTTON_SECONDARY != 0) game.conn?.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT)
+        if (lastButtonState and MotionEvent.BUTTON_TERTIARY != 0) game.conn?.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE)
+        lastButtonState = 0
+        releaseMouseNavigationButtons()
     }
 
     fun releaseMouseNavigationButtons() {

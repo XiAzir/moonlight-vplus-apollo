@@ -1,6 +1,7 @@
 @file:Suppress("DEPRECATION")
 package com.limelight.preferences
 
+import com.limelight.BuildConfig
 import com.limelight.nvstream.HostGamepadSelection
 import com.limelight.perfhud.PerfHudDensity
 
@@ -28,19 +29,6 @@ import kotlin.math.sqrt
 
 private fun SharedPreferences.getBooleanOrNull(key: String): Boolean? =
     if (contains(key)) getBoolean(key, false) else null
-
-internal enum class ExternalMouseMode {
-    OTHER_PRESET, SYSTEM_POINTER, RELATIVE_CAPTURE;
-
-    companion object {
-        fun resolve(externalMouseSelected: Boolean, desktopModeSupported: Boolean, desktopModeEnabled: Boolean) = when {
-            !externalMouseSelected -> OTHER_PRESET
-            // Preserve the native pointer on devices which don't expose the switch.
-            desktopModeEnabled || !desktopModeSupported -> SYSTEM_POINTER
-            else -> RELATIVE_CAPTURE
-        }
-    }
-}
 
 class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode: Boolean) {
     constructor() : this(false)
@@ -226,8 +214,11 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
     var framePacing = 0
     var enableHostCadencePreciseSync = false // 精确同步·两步 host-cadence 呈现（仅精确同步模式生效）
     var absoluteMouseMode = false
+    var lockDesktopPointer = false
     internal val externalMouseMode: ExternalMouseMode
-        get() = ExternalMouseMode.resolve(enableNativeMousePointer, supportsDesktopMouseMode, absoluteMouseMode)
+        get() = ExternalMouseMode.resolve(enableNativeMousePointer, supportsDesktopMouseMode, absoluteMouseMode, lockDesktopPointer)
+    internal val usesLockedPointer: Boolean
+        get() = externalMouseMode == ExternalMouseMode.ABSOLUTE_CAPTURE
     internal val usesSystemMousePointer: Boolean
         get() = externalMouseMode == ExternalMouseMode.SYSTEM_POINTER
     var mouseAxisCorrection = MouseAxisCorrection.OFF
@@ -635,6 +626,7 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         copy.enableStartKeyMenu = this.enableStartKeyMenu
         copy.enableNativeMousePointer = this.enableNativeMousePointer
         copy.absoluteMouseMode = absoluteMouseMode
+        copy.lockDesktopPointer = lockDesktopPointer
         copy.mouseAxisCorrection = this.mouseAxisCorrection
         copy.forceMtkMaxOperatingRate = this.forceMtkMaxOperatingRate
         copy.mtkUltraLowLatencyMode = this.mtkUltraLowLatencyMode
@@ -743,6 +735,7 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
         const val SCREEN_COMBINATION_MODE_PREF_STRING = "list_screen_combination_mode"
         const val FRAME_PACING_PREF_STRING = "frame_pacing"
         const val ENABLE_HOST_CADENCE_PRECISE_SYNC_STRING = "checkbox_enable_host_cadence_precise_sync"
+        internal const val LOCK_DESKTOP_POINTER = "checkbox_lock_desktop_pointer"
         internal const val ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode"
         internal fun readAbsoluteMouseMode(prefs: SharedPreferences): Boolean =
             prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE)
@@ -1783,6 +1776,7 @@ class PreferenceConfiguration internal constructor(val supportsDesktopMouseMode:
             config.lockScreenAfterDisconnect = prefs.getBoolean(LOCK_SCREEN_AFTER_DISCONNECT_PREF_STRING, DEFAULT_LATENCY_TOAST)
             config.swapQuitAndDisconnect = prefs.getBoolean(SWAP_QUIT_AND_DISCONNECT_PERF_STRING, DEFAULT_LATENCY_TOAST)
             config.absoluteMouseMode = readAbsoluteMouseMode(prefs)
+            config.lockDesktopPointer = !BuildConfig.ROOT_BUILD && prefs.getBoolean(LOCK_DESKTOP_POINTER, false)
             config.mouseAxisCorrection = MouseAxisCorrection.fromPreferenceValue(
                 prefs.getString(
                     MOUSE_AXIS_CORRECTION_PREF_STRING,

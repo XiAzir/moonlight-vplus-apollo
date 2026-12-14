@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
+import com.limelight.CapturedMousePosition
 import com.limelight.R
 
 class CursorView : View {
@@ -24,6 +25,13 @@ class CursorView : View {
     // 状态
     private var cursorX = -100f
     private var cursorY = -100f
+    // Touchpad renderers also post updates to this view. Keep captured mouse ownership separate.
+    internal var capturedMouse: CapturedMousePosition? = null
+        set(value) {
+            field = value
+            updateVisibility()
+            invalidate()
+        }
     private var inputWantsCursor = false
     private var hostCursorVisible = false
     private val paint = Paint()
@@ -96,12 +104,12 @@ class CursorView : View {
     }
 
     private fun updateVisibility() {
-        visibility = if (inputWantsCursor && hostCursorVisible) VISIBLE else GONE
+        visibility = if ((capturedMouse != null || inputWantsCursor) && hostCursorVisible) VISIBLE else GONE
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!inputWantsCursor || !hostCursorVisible) return
+        if ((!inputWantsCursor && capturedMouse == null) || !hostCursorVisible) return
 
         val bmpToDraw: Bitmap?
         val pX: Float
@@ -120,8 +128,8 @@ class CursorView : View {
         }
 
         if (bmpToDraw != null) {
-            val left = cursorX - pX
-            val top = cursorY - pY
+            val left = (capturedMouse?.pixelX(width)?.toFloat() ?: cursorX) - pX
+            val top = (capturedMouse?.pixelY(height)?.toFloat() ?: cursorY) - pY
             canvas.drawBitmap(bmpToDraw, left, top, paint)
         }
     }

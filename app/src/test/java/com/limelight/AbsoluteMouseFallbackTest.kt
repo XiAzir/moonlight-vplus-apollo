@@ -16,6 +16,7 @@ class AbsoluteMouseFallbackTest {
         for (source in mouseSources) {
             for (tool in listOf(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_MOUSE, MotionEvent.TOOL_TYPE_UNKNOWN)) {
                 assertFalse(allowsAbsoluteMouseFallback(ExternalMouseMode.RELATIVE_CAPTURE, source, tool))
+                assertFalse(allowsAbsoluteMouseFallback(ExternalMouseMode.ABSOLUTE_CAPTURE, source, tool))
                 assertTrue(allowsAbsoluteMouseFallback(ExternalMouseMode.SYSTEM_POINTER, source, tool))
                 assertTrue(allowsAbsoluteMouseFallback(ExternalMouseMode.OTHER_PRESET, source, tool))
             }

@@ -102,6 +102,36 @@ class NativeKeyboardCaptureTest {
     }
 
     @Test
+    fun desktopLockPersistsAndAllowsTemporaryRelease() {
+        assumeTrue(!BuildConfig.ROOT_BUILD)
+        KeyboardTestScenario.launch().use { scenario ->
+            scenario.onActivity { game ->
+                assumeTrue(game.prefConfig.supportsDesktopMouseMode)
+                val prefs = PreferenceManager.getDefaultSharedPreferences(game)
+                val original = snapshotMousePreferences(prefs)
+                try {
+                    game.setTouchMode(false)
+                    game.setInputGrabState(true)
+                    game.setExternalMouseDesktopMode(true)
+                    game.setDesktopPointerLock(true)
+                    assertTrue(PreferenceConfiguration.readPreferences(game).usesLockedPointer)
+                    assertFalse(game.cursorVisible)
+                    assertTrue(game.inputCaptureProvider.isCapturingEnabled())
+                    game.setInputGrabState(false)
+                    assertFalse(game.inputCaptureProvider.isCapturingEnabled())
+                    game.setInputGrabState(true)
+                    assertTrue(game.inputCaptureProvider.isCapturingEnabled())
+                    game.setDesktopPointerLock(false)
+                    assertTrue(game.cursorVisible)
+                    assertFalse(game.inputCaptureProvider.isCapturingEnabled())
+                } finally {
+                    restoreMousePreferences(prefs, original)
+                }
+            }
+        }
+    }
+
+    @Test
     fun captureFlagIsAvailableAndGrabWaitsForAConnection() {
         assumeTrue(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
@@ -246,6 +276,7 @@ class NativeKeyboardCaptureTest {
     private companion object {
         val mousePreferenceKeys = listOf(
             PreferenceConfiguration.ABSOLUTE_MOUSE_MODE_PREF_STRING,
+            PreferenceConfiguration.LOCK_DESKTOP_POINTER,
             PreferenceConfiguration.ENABLE_ENHANCED_TOUCH_PREF_STRING,
             PreferenceConfiguration.TOUCHSCREEN_TRACKPAD_PREF_STRING,
             PreferenceConfiguration.ENABLE_NATIVE_MOUSE_POINTER_PREF_STRING,

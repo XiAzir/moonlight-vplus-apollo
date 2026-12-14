@@ -42,6 +42,7 @@ import androidx.preference.PreferenceManager
 import com.google.gson.JsonArray
 import com.limelight.CustomKeyData
 import com.limelight.CustomKeyRepository
+import com.limelight.BuildConfig
 import com.limelight.Game
 import com.limelight.LimeLog
 import com.limelight.QuickActionRegistry
@@ -741,6 +742,22 @@ class GameMenu(
                     presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
                 )
             )
+            if (game.prefConfig.absoluteMouseMode && !BuildConfig.ROOT_BUILD) {
+                val toggleLock = Runnable { game.setDesktopPointerLock(!game.prefConfig.lockDesktopPointer) }
+                touchModeOptionsList.add(
+                    MenuOption(
+                        label = getString(R.string.lock_desktop_pointer),
+                        isWithGameFocus = false,
+                        runnable = toggleLock,
+                        iconKey = null,
+                        isShowIcon = false,
+                        isKeepDialog = true,
+                        subtitle = getString(R.string.lock_desktop_pointer_summary),
+                        inlineControl = InlineControl.Toggle(game.prefConfig.lockDesktopPointer, toggleAction = toggleLock),
+                        presentation = GameMenuOptionPresentation.COMPATIBLE_ACTION
+                    )
+                )
+            }
         }
 
         if (game.prefConfig.screenDs5Touchpad) {

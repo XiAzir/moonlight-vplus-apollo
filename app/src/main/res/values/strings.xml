@@ -562,6 +562,8 @@
     <string name="suffix_seekbar_keyboard_toggle_fingers_native_touch"> </string>
 
     <string name="title_checkbox_absolute_mouse_mode">Remote desktop mouse mode</string>
+    <string name="lock_desktop_pointer">Lock pointer to stream</string>
+    <string name="lock_desktop_pointer_summary">Keep absolute positioning and capture the mouse. Ctrl+Alt+Shift+Z releases or recaptures input.</string>
     <string name="game_menu_external_mouse_desktop_summary">On: point to a desktop position. Off: capture the mouse for relative movement in games.</string>
     <string name="summary_checkbox_absolute_mouse_mode">This can make mouse acceleration behave more naturally for remote desktop usage, but it is incompatible with many games.</string>
     <string name="title_list_mouse_axis_correction">Mouse direction correction</string>
